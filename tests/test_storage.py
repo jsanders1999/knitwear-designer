@@ -81,12 +81,12 @@ def same(a, b, where="design"):
 def test_every_field_survives(tmp_path):
     d = full_design()
     keep = d.snapshot()
-    save(d, tmp_path / "a.knit")
-    got = load(tmp_path / "a.knit")
+    save(d, tmp_path / "a.zip")
+    got = load(tmp_path / "a.zip")
     same(keep, got)
     same(keep, d)                   # saving changes nothing
-    save(got, str(tmp_path / "b.knit"))
-    same(keep, load(str(tmp_path / "b.knit")))
+    save(got, str(tmp_path / "b.zip"))
+    same(keep, load(str(tmp_path / "b.zip")))
 
 
 def test_full_design_really_covers_every_field():
@@ -108,8 +108,8 @@ def test_full_design_really_covers_every_field():
 
 def test_new_and_minimal_designs(tmp_path):
     for d in (Design.new(), Design()):
-        save(d, tmp_path / "a.knit")
-        same(d, load(tmp_path / "a.knit"))
+        save(d, tmp_path / "a.zip")
+        same(d, load(tmp_path / "a.zip"))
 
 
 def test_numpy_numbers_are_stored_as_numbers(tmp_path):
@@ -117,8 +117,8 @@ def test_numpy_numbers_are_stored_as_numbers(tmp_path):
     d.panels["back"].layers.append(VectorLayer(shapes=[Shape("line", [(np.float64(0.1), np.float32(0.5))],
                                                              np.int64(1))]))
     d.panels["back"].layers.append(StitchLayer(cells=np.array([[1, -1]], np.int64), col0=np.int64(-4)))
-    save(d, tmp_path / "a.knit")
-    v, s = load(tmp_path / "a.knit").panels["back"].layers
+    save(d, tmp_path / "a.zip")
+    v, s = load(tmp_path / "a.zip").panels["back"].layers
     assert v.shapes[0].points == [(0.1, 0.5)] and type(v.shapes[0].stroke) is int
     assert s.col0 == -4 and s.cells.dtype == np.int16 and s.cells.tolist() == [[1, -1]]
 
@@ -129,11 +129,11 @@ def test_layer_png_follows_the_documented_format(tmp_path):
     d.panels["back"].layers.append(ImageLayer(image_key="k1"))
     d.images["k1"] = picture()
     d.images["deleted"] = picture()         # only undo still needs it
-    save(d, tmp_path / "a.knit")
-    with zipfile.ZipFile(tmp_path / "a.knit") as z:
-        assert set(z.namelist()) == {"design.json", "layers/abc.png", "images/k1"}
+    save(d, tmp_path / "a.zip")
+    with zipfile.ZipFile(tmp_path / "a.zip") as z:
+        assert set(z.namelist()) == {"design.json", "layers/abc.png", "images/k1.png"}
         assert json.loads(z.read("design.json"))["format"] == 1
-        assert z.read("images/k1") == picture()
+        assert z.read("images/k1.png") == picture()
         im = Image.open(io.BytesIO(z.read("layers/abc.png")))
         assert im.mode.startswith("I;16") and np.asarray(im).tolist() == [[0, 701], [1, 2]]
 
@@ -141,7 +141,7 @@ def test_layer_png_follows_the_documented_format(tmp_path):
 # ------------------------------------------------------------------------ saving safely
 
 def test_failed_save_keeps_the_old_file(tmp_path, monkeypatch):
-    f = tmp_path / "a.knit"
+    f = tmp_path / "a.zip"
     save(Design(name="old"), f)
     before = f.read_bytes()
 
@@ -154,7 +154,7 @@ def test_failed_save_keeps_the_old_file(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "fsync", broken)
     with pytest.raises(ProjectError, match="No space left"):
         save(Design(name="new"), f)
-    assert f.read_bytes() == before and os.listdir(tmp_path) == ["a.knit"]
+    assert f.read_bytes() == before and os.listdir(tmp_path) == ["a.zip"]
 
 
 @pytest.mark.parametrize("break_it", [
@@ -165,7 +165,7 @@ def test_failed_save_keeps_the_old_file(tmp_path, monkeypatch):
     lambda d: d.panels["back"].layers.append(StitchLayer(cells=np.array([1, 2]))),
     lambda d: (d.images.update(x=b"not a picture"), d.panels["back"].layers.append(ImageLayer(image_key="x")))])
 def test_a_design_that_could_not_be_opened_again_is_not_written(tmp_path, break_it):
-    f = tmp_path / "a.knit"
+    f = tmp_path / "a.zip"
     d = Design.new()
     save(d, f)
     before = f.read_bytes()
@@ -173,14 +173,14 @@ def test_a_design_that_could_not_be_opened_again_is_not_written(tmp_path, break_
     with pytest.raises(ProjectError, match="not saved") as e:
         save(d, f)
     assert "file is damaged" not in str(e.value)
-    assert f.read_bytes() == before and os.listdir(tmp_path) == ["a.knit"]
+    assert f.read_bytes() == before and os.listdir(tmp_path) == ["a.zip"]
 
 
 def test_save_keeps_links_and_permissions(tmp_path):
-    real = tmp_path / "real.knit"
+    real = tmp_path / "real.zip"
     save(Design(name="1"), real)
     os.chmod(real, 0o640)
-    link = tmp_path / "link.knit"
+    link = tmp_path / "link.zip"
     link.symlink_to(real)
     save(Design(name="2"), link)
     assert link.is_symlink() and load(real).name == "2" and real.stat().st_mode & 0o777 == 0o640
@@ -188,7 +188,7 @@ def test_save_keeps_links_and_permissions(tmp_path):
 
 def test_unwritable_places(tmp_path):
     with pytest.raises(ProjectError, match="could not be saved"):
-        save(Design(), tmp_path / "missing" / "a.knit")
+        save(Design(), tmp_path / "missing" / "a.zip")
     with pytest.raises(ProjectError, match="could not be saved"):
         save(Design(), tmp_path)
     assert os.listdir(tmp_path) == []
@@ -271,14 +271,14 @@ LAYERS = ("panels", "back", "layers")
     (put("images", "cat", value="/etc/passwd"), "picture 'cat' is missing"),
 ])
 def test_bad_descriptions(tmp_path, change, message):
-    f = rebuild(tmp_path / "a.knit", change)
+    f = rebuild(tmp_path / "a.zip", change)
     with pytest.raises(ProjectError, match=message) as e:
         load(f)
     assert str(e.value).endswith(".") and str(e.value)[0].isupper()
 
 
 @pytest.mark.parametrize("members,drop,message", [
-    ({}, ["design.json"], "description of the design is missing"),
+    ({}, ["design.json"], "not a knitting design"),
     ({"design.json": b"{"}, [], "description of the design cannot be read"),
     ({"design.json": b"\xff\xfe"}, [], "description of the design cannot be read"),
     ({"design.json": b"[" * 100000}, [], "description of the design cannot be read"),
@@ -288,29 +288,29 @@ def test_bad_descriptions(tmp_path, change, message):
     ({"layers/s1.png": png16(np.zeros((4, 9)))}, [], "'Steken' cannot be read"),
     ({"layers/s1.png": png16(np.zeros((5, 9)))[:-30]}, [], "'Steken' cannot be read"),
     ({"layers/s1.png": png16(np.full((5, 9), 65535))}, [], "unknown colour"),
-    ({}, ["images/cat"], "picture 'cat' is missing"),
-    ({"images/cat": b"garbage"}, [], "picture 'cat' is not a picture"),
+    ({}, ["images/cat.jpg"], "picture 'cat' is missing"),
+    ({"images/cat.jpg": b"garbage"}, [], "picture 'cat' is not a picture"),
 ])
 def test_bad_members(tmp_path, members, drop, message):
-    f = rebuild(tmp_path / "a.knit", members=members, drop=drop)
+    f = rebuild(tmp_path / "a.zip", members=members, drop=drop)
     with pytest.raises(ProjectError, match=message):
         load(f)
 
 
 def test_not_a_design_at_all(tmp_path):
-    f = tmp_path / "a.knit"
+    f = tmp_path / "a.zip"
     for data in (b"", b"hello", picture()):
         f.write_bytes(data)
         with pytest.raises(ProjectError, match="not a knitting design"):
             load(f)
     with pytest.raises(ProjectError, match="no file"):
-        load(tmp_path / "none.knit")
+        load(tmp_path / "none.zip")
     with pytest.raises(ProjectError, match="not a file"):
         load(tmp_path)
 
 
 def test_any_truncation_or_flipped_byte_is_a_clean_error_or_loads(tmp_path):
-    f = tmp_path / "a.knit"
+    f = tmp_path / "a.zip"
     save(full_design(), f)
     data = f.read_bytes()
     rng = np.random.default_rng(0)
@@ -327,7 +327,7 @@ def test_any_truncation_or_flipped_byte_is_a_clean_error_or_loads(tmp_path):
 
 
 def test_size_limits_hold_for_what_is_really_unpacked(tmp_path, monkeypatch):
-    f = rebuild(tmp_path / "a.knit", members={"layers/s1.png": bytes(10**6)})
+    f = rebuild(tmp_path / "a.zip", members={"layers/s1.png": bytes(10**6)})
     monkeypatch.setattr(project, "MAX_LAYER_PNG", 10**5)
     with pytest.raises(ProjectError, match="too large"):
         load(f)
@@ -338,9 +338,9 @@ def test_size_limits_hold_for_what_is_really_unpacked(tmp_path, monkeypatch):
 
 
 def test_nothing_is_written_when_opening(tmp_path):
-    f = rebuild(tmp_path / "a.knit", members={"../evil.txt": b"x", "/tmp/evil_knit.txt": b"x"})
+    f = rebuild(tmp_path / "a.zip", members={"../evil.txt": b"x", "/tmp/evil_knit.txt": b"x"})
     load(f)
-    assert os.listdir(tmp_path) == ["a.knit"] and not os.path.exists("/tmp/evil_knit.txt")
+    assert os.listdir(tmp_path) == ["a.zip"] and not os.path.exists("/tmp/evil_knit.txt")
 
 
 def test_unknown_keys_ignored_and_missing_ones_default(tmp_path):
@@ -351,7 +351,7 @@ def test_unknown_keys_ignored_and_missing_ones_default(tmp_path):
         doc["panels"]["back"]["layers"][0]["shapes"][0] = {"kind": "line", "points": []}
         del doc["machine"], doc["notes"], doc["garment"]["polo"], doc["yarns"][0]["swatch"]["weight_g"]
         del doc["panels"]["back"]["layers"][3]["cells"], doc["panels"]["back"]["layers"][1]["dither"]
-    d = load(rebuild(tmp_path / "a.knit", change))
+    d = load(rebuild(tmp_path / "a.zip", change))
     assert d.machine == Machine() and d.notes == "" and d.garment.polo is False
     assert d.yarns[0].swatch.weight_g == 0.0
     layers = d.panels["back"].layers
@@ -548,3 +548,42 @@ def test_punchcard_png(tmp_path):
     export.export_punchcard_png((card, [{"main": 0, "contrast": 1}] * 36), tmp_path / "d.png",
                                 {0: "Cream", 1: "Navy"}, "Diamonds", 33)
     assert Image.open(tmp_path / "d.png").tobytes() != Image.open(tmp_path / "c.png").tobytes()
+
+
+@pytest.mark.parametrize("kind,ending", [("PNG", ".png"), ("JPEG", ".jpg"), ("GIF", ".gif"), ("BMP", ".bmp"),
+                                         ("TIFF", ".tif"), ("WEBP", ".webp")])
+def test_pictures_in_the_zip_can_be_opened_elsewhere(tmp_path, kind, ending):
+    b = io.BytesIO()
+    Image.new("RGB", (9, 6), "#24375c").save(b, kind)
+    d = Design.new()
+    d.images["k"] = b.getvalue()
+    d.panels["front"].layers.append(ImageLayer(image_key="k", colours=[1]))
+    save(d, tmp_path / "a.zip")
+    with zipfile.ZipFile(tmp_path / "a.zip") as z:
+        assert "images/k" + ending in z.namelist() and z.testzip() is None
+    assert load(tmp_path / "a.zip").images == d.images
+
+
+def test_files_from_the_first_version_still_open(tmp_path):
+    """They were called .knit and stored pictures without an extension."""
+    f, d = tmp_path / "old.knit", full_design()
+    save(d, f)
+    with zipfile.ZipFile(f) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    doc = json.loads(parts["design.json"])
+    for key, name in doc["images"].items():
+        parts[f"images/{key}"] = parts.pop(name)
+        doc["images"][key] = f"images/{key}"
+    parts["design.json"] = json.dumps(doc).encode()
+    with zipfile.ZipFile(f, "w") as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+    same(d, load(f))
+
+
+def test_some_other_zip_is_not_called_damaged(tmp_path):
+    with zipfile.ZipFile(tmp_path / "holiday.zip", "w") as z:
+        z.writestr("photo.jpg", b"x")
+    with pytest.raises(ProjectError, match="not a knitting design") as e:
+        load(tmp_path / "holiday.zip")
+    assert "damaged" not in str(e.value)

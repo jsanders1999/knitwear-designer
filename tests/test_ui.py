@@ -284,7 +284,7 @@ def test_save_open_export(win, tmp_path, monkeypatch):
     win.use_tool("ellipse")
     drag(win, (-5, 10), (5, 20))
     win.layers.add_fairisle()
-    p = str(tmp_path / "a.knit")
+    p = str(tmp_path / "a.zip")
     before = {n: g.copy() for n, g in win.doc.rasters().items()}
     assert win._write(p) and win.doc.undo.isClean()
     win.doc.open(mainwindow.Design.new())
@@ -303,7 +303,7 @@ def test_save_open_export(win, tmp_path, monkeypatch):
 
 
 def test_broken_file_gives_message(win, tmp_path, monkeypatch):
-    p = tmp_path / "x.knit"
+    p = tmp_path / "x.zip"
     p.write_bytes(b"nonsense")
     errors = []
     monkeypatch.setattr(win, "_error", lambda t, e: errors.append(str(e)))
@@ -346,9 +346,9 @@ def repeats(win, colour):
 
 def test_stitches_and_fill_follow_the_repeat_on_the_chart(win, tmp_path, monkeypatch):
     l, r, c = add_diamonds(win)
-    monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "a.knit"), ""))
+    monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "a.zip"), ""))
     assert win.save()
-    win.open_path(str(tmp_path / "a.knit"))
+    win.open_path(str(tmp_path / "a.zip"))
     assert win.state.layer_id == win.canvas.panel.layers[-1].id
     for select in (lambda: None, lambda: setattr(win.state, "layer_id", None)):
         select()
@@ -475,9 +475,9 @@ def test_a_number_that_is_still_being_typed_is_saved(win, app, tmp_path, monkeyp
     box = win.garment.body
     monkeypatch.setattr(QApplication, "focusWidget", staticmethod(lambda: box))
     box.lineEdit().setText(box.locale().toString(5.0, "f", 1) + " cm")
-    monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "a.knit"), ""))
+    monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "a.zip"), ""))
     assert win.save()
-    assert project.load(tmp_path / "a.knit").garment.body_adjust_cm == 5.0
+    assert project.load(tmp_path / "a.zip").garment.body_adjust_cm == 5.0
 
 
 def test_nothing_is_recorded_when_nothing_changed(win):
@@ -837,9 +837,9 @@ def test_closing_asks_first(win, tmp_path):
     assert win.confirm_discard() is False and n == [(16777215, 16777215)]
     press_in_popup(lambda d: d.button(QMessageBox.Discard).click())
     assert win.confirm_discard() is True and not win.doc.undo.isClean()
-    win.doc.path = str(tmp_path / "a.knit")
+    win.doc.path = str(tmp_path / "a.zip")
     press_in_popup(lambda d: d.button(QMessageBox.Save).click())
-    assert win.confirm_discard() is True and (tmp_path / "a.knit").exists()
+    assert win.confirm_discard() is True and (tmp_path / "a.zip").exists()
 
 
 def test_other_popups(win):
@@ -1000,3 +1000,24 @@ def test_popups_are_released_without_errors(win, app):
         job()
         QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
     assert not win.findChildren(ask.MessageBox) and not win.findChildren(ask.InputDialog)
+
+
+def test_an_old_knit_design_is_saved_as_zip(win, tmp_path, monkeypatch):
+    from knitwear.storage import project
+    old, asked = tmp_path / "jumper.knit", []
+    project.save(win.doc.design, old)
+    before = old.read_bytes()
+    win.open_path(str(old))
+    win.use_tool("rect")
+    drag(win, (-5, 10), (5, 20))
+    monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (asked.append(a), (a[2], ""))[1])
+    assert win.save() and win.save()
+    assert len(asked) == 1 and asked[0][2] == str(tmp_path / "jumper.zip") and "*.zip" in asked[0][3]
+    assert old.read_bytes() == before and win.doc.path == str(tmp_path / "jumper.zip")
+    win.open_path(win.doc.path)
+    assert colour_at(win, 0, 15) == 1
+
+
+def test_zip_is_added_to_a_name_without_it(win, tmp_path, monkeypatch):
+    monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "my jumper"), ""))
+    assert win.save_as() and (tmp_path / "my jumper.zip").exists()

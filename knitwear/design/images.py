@@ -92,6 +92,14 @@ def image_size(image_bytes: bytes) -> tuple[int, int]:
     return (h, w) if (w > h) != (upright.width > upright.height) and w != h else (w, h)
 
 
+def image_extension(image_bytes: bytes) -> str:
+    """The usual file name ending for a picture, or "" if it cannot be read."""
+    try:
+        return {"JPEG": ".jpg", "MPO": ".jpg", "TIFF": ".tif"}.get(f := _open(image_bytes).format, f".{f.lower()}")
+    except ValueError:
+        return ""
+
+
 def load_image(path) -> bytes:
     """The bytes of a picture file, after checking that it can be decoded."""
     path = Path(path)

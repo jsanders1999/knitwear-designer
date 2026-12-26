@@ -103,7 +103,7 @@ def write_instructions(shape: PanelShape) -> list[str]
     # each end every 2nd row, 53 times"); rows counted from 1 at the cast-on
 
 # storage/project.py
-def save(design: Design, path) -> None           # atomic; .knit zip as described below
+def save(design: Design, path) -> None           # atomic; .zip as described below
 def load(path) -> Design                         # ProjectError with a readable message
 
 # storage/export.py
@@ -112,11 +112,13 @@ def export_png(...); def export_pdf(design, shapes, rasters, path, *, mirror=Fal
 def export_punchcard_png(card, path, names=None, title="", start_row=None)
 ```
 
-## `.knit` file
+## Design file (`.zip`)
 
-A zip with `design.json` (`{"format": 1, ...}`), `layers/<layer id>.png` for stitch layers and fair
+An ordinary zip with `design.json` (`{"format": 1, ...}`), `layers/<layer id>.png` for stitch layers and fair
 isle motifs (16-bit greyscale, value = colour id + 1, 0 = transparent, top row of the picture = top
-of the knitting) and `images/<key>` with the original imported files that a layer still uses.
+of the knitting) and `images/<key>.png`, `.jpg` and so on with the
+original imported files that a layer still uses. `design.json` gives the name of every member. Early
+versions called the same file `.knit` and left out the extension of the images; those still open.
 
 ## Undo and memory
 

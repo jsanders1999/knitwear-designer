@@ -1,4 +1,4 @@
-"""Start with: python -m knitwear [design.knit]"""
+"""Start with: python -m knitwear [design.zip]"""
 import sys
 
 

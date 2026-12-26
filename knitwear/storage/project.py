@@ -1,4 +1,4 @@
-"""Saving and loading ``.knit`` files (see docs/ARCHITECTURE.md for the format).
+"""Saving and loading designs as ``.zip`` files (see docs/ARCHITECTURE.md for the format).
 
 A file that is opened may come from anywhere, so nothing in it is trusted: members are only read
 into memory, never unpacked to disk, every read has a size limit, and everything that does not
@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from ..design.images import image_size
+from ..design.images import image_extension, image_size
 from ..design.model import (NONE, Design, FairIsleLayer, ImageLayer, Layer, StitchLayer,
                             VectorLayer)
 from ..garment.engine import KEEP_SIZE, KEEP_STITCHES, NECKLINES, build_panels
@@ -85,7 +85,7 @@ def save(design: Design, path) -> None:
             umask = os.umask(0)
             os.umask(umask)
             mode = 0o666 & ~umask
-        fd, tmp = tempfile.mkstemp(prefix=".", suffix=".knit.tmp", dir=target.parent)
+        fd, tmp = tempfile.mkstemp(prefix=".", suffix=".zip.tmp", dir=target.parent)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
             f.flush()
@@ -147,7 +147,7 @@ def _encode(design: Design) -> bytes:
         return v
 
     used = {l.image_key for p in design.panels.values() for l in p.layers if isinstance(l, ImageLayer)}
-    images = {key: add("images", key, "", bytes(data)) for key, data in design.images.items()
+    images = {key: add("images", key, image_extension(bytes(data)), bytes(data)) for key, data in design.images.items()
               if key in used}       # undo keeps deleted pictures in memory; the file does not
     doc = {"format": FORMAT}
     for f in dataclasses.fields(design):
@@ -201,7 +201,7 @@ def _decode(data: bytes) -> Design:
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
     except _READ_ERRORS as e:
-        raise ProjectError("This is not a knitting design (.knit), or the file is damaged or "
+        raise ProjectError("This is not a knitting design (.zip), or the file is damaged or "
                            "incomplete.") from e
     with z:
         return _Reader(z).design()
@@ -234,6 +234,8 @@ class _Reader:
         return data
 
     def design(self) -> Design:
+        if "design.json" not in self.z.namelist():
+            raise ProjectError("This zip file is not a knitting design: it does not contain a design.json.")
         raw = self.member("design.json", MAX_JSON, "the description of the design")
         try:
             doc = json.loads(raw.decode("utf-8"))

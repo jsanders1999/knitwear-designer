@@ -34,7 +34,7 @@ python3 -m venv .venv
 6. **Images**: File > Import image, then choose the size and the yarn colours. The image starts as wide
    as the panel, and the preview shows it on the panel. You can still move and resize it afterwards. For
    logos and drawings there are options to keep thin lines and to leave out the background.
-7. **Save** as a `.knit` file; export charts with shaping instructions (PDF), a panel (PNG) or a
+7. **Save** as an ordinary `.zip` file (older `.knit` designs still open); export charts with shaping instructions (PDF), a panel (PNG) or a
    punchcard. Charts can show the purl side, which is what you see on the machine.
 
 ## For developers

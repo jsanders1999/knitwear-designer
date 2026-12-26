@@ -25,7 +25,8 @@ from .document import Document
 from .state import UiState
 from .tools import ALL_TOOLS, Select
 
-FILTER = "Knitwear design (*.knit)"
+FILTER = "Knitwear design (*.zip)"
+OPEN_FILTER = "Knitwear design (*.zip *.knit)"      # .knit: the name used at first for the same zip file
 
 
 class MainWindow(QMainWindow):
@@ -301,7 +302,7 @@ class MainWindow(QMainWindow):
     def open(self):
         if not self.confirm_discard():
             return
-        p, _ = QFileDialog.getOpenFileName(self, "Open design", self._dir(), FILTER)
+        p, _ = QFileDialog.getOpenFileName(self, "Open design", self._dir(), OPEN_FILTER)
         if p:
             self.open_path(p)
 
@@ -316,11 +317,13 @@ class MainWindow(QMainWindow):
 
     def save(self) -> bool:
         self.settle()
-        return self._write(self.doc.path) if self.doc.path else self.save_as()
+        if not self.doc.path or str(self.doc.path).lower().endswith(".knit"):
+            return self.save_as()       # an old design continues as .zip; the .knit file stays as it is
+        return self._write(self.doc.path)
 
     def save_as(self) -> bool:
         self.settle()
-        p = self._ask("Save design", f"{self._name()}.knit", FILTER, ".knit")
+        p = self._ask("Save design", f"{self._name()}.zip", FILTER, ".zip")
         return self._write(p) if p else False
 
     def _ask(self, title, name, flt, ext):

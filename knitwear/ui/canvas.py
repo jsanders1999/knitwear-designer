@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import math
+import traceback
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..design.ghosts import ghost_map
 from ..design.model import FairIsleLayer
+from ..garment.seams import seams
+from ..yarn.estimate import band_sizes
 from .document import Document
 from .widgets import cells_image
 
@@ -29,6 +33,9 @@ class Canvas(QWidget):
         self.offset = QPointF(0, 0)        # widget position of x = 0 cm, y = 0 cm
         self.flip = False                  # seen from the purl side
         self.show_grid = True
+        self.ghosts = False                # draw the attached pieces around the panel
+        self.ghost_depth = 10              # cm
+        self._ghost_map = self._ghost_picture = None
         self._pan = None
         self._space = False
         self._needs_fit = True
@@ -70,7 +77,8 @@ class Canvas(QWidget):
         self.update()
 
     def fit(self):
-        x0, x1, y0, y1 = self._extent()
+        m = self.ghost_map()
+        x0, x1, y0, y1 = m.extent() if m else self._extent()
         m = 44
         self.scale = max(1.0, min((self.width() - 2 * m) / (x1 - x0), (self.height() - 2 * m) / (y1 - y0)))
         cx = (x0 + x1) / 2 * (-1 if self.flip else 1)
@@ -92,6 +100,61 @@ class Canvas(QWidget):
         self.fit()
 
     # ---- painting -------------------------------------------------------------------------
+    def set_ghosts(self, on: bool, depth: float | None = None):
+        self.ghosts, self.ghost_depth = on, depth or self.ghost_depth
+        self._needs_fit = True
+        self.update()
+
+    def ghost_map(self):
+        """The attached pieces around this panel; worked out again when an outline changes. None when
+        they are switched off or cannot be worked out: an error while painting would end the program."""
+        if not self.ghosts:
+            return None
+        d = self.doc
+        key = (self.state.panel, self.ghost_depth, d.design.garment.neckline)
+        if self._ghost_map is None or self._ghost_map[0] != key or self._ghost_map[1] is not d.shapes:
+            try:
+                sewn = seams(d.shapes, d.design.template().construction, band_sizes(d.design)[0])
+                m = ghost_map(self.state.panel, d.shapes, sewn, self.ghost_depth)
+            except Exception:
+                traceback.print_exc()
+                m = None
+            self._ghost_map = key, d.shapes, m
+        return self._ghost_map[2]
+
+    def _ghost_image(self) -> QImage:
+        m, d = self.ghost_map(), self.doc
+        rasters = [d.raster(n) for n in m.names]
+        key = m, self.flip, d.design.neckband_colour, [(c.id, c.hex) for c in d.design.colours]
+        old = self._ghost_picture
+        if old is None or old[0][0] is not m or old[0][1:] != key[1:] or any(a is not b for a, b in zip(old[1], rasters)):
+            cells = m.colours(dict(zip(m.names, rasters)), d.design.neckband_colour)
+            self._ghost_picture = key, rasters, cells_image(cells[:, ::-1] if self.flip else cells, d.design.colours)
+        return self._ghost_picture[2]
+
+    def _draw_ghosts(self, p: QPainter):
+        m = self.ghost_map()
+        x0, x1, y0, y1 = m.extent()
+        p.setOpacity(0.5)
+        p.drawImage(QRectF(self.to_widget(x0, y1), self.to_widget(x1, y0)).normalized(), self._ghost_image())
+        p.setOpacity(1)
+
+    def _draw_ghost_names(self, p: QPainter):
+        f = QFont(self.font())
+        f.setPointSizeF(9)
+        p.setFont(f)
+        for name, x, y in self.ghost_map().labels:
+            text = self.doc.shapes[name].title
+            q, w = self.to_widget(x, y), p.fontMetrics().horizontalAdvance(text) + 10
+            if w > self.ghost_depth * self.scale:
+                continue
+            box = QRectF(q.x() - w / 2, q.y() - 9, w, 18)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 190))
+            p.drawRoundedRect(box, 4, 4)
+            p.setPen(QColor("#33353b"))
+            p.drawText(box, Qt.AlignCenter, text)
+
     def _image(self) -> QImage:
         cells = self.doc.raster(self.state.panel)
         return cells_image(cells[:, ::-1] if self.flip else cells, self.doc.design.colours)
@@ -99,17 +162,22 @@ class Canvas(QWidget):
     def paintEvent(self, _):
         if self._needs_fit:
             self.fit()
+        ghosts = self.ghost_map()
         p = QPainter(self)
         p.fillRect(self.rect(), BACKDROP)
         s = self.shape
         x0, x1, y0, y1 = self._extent()
         target = QRectF(self.to_widget(x0, y1), self.to_widget(x1, y0)).normalized()
+        if ghosts:
+            self._draw_ghosts(p)
         p.drawImage(target, self._image())
         cw, ch = s.gauge.stitch_w * self.scale, s.gauge.row_h * self.scale
         if self.show_grid:
             self._draw_grid(p, target, cw, ch)
         self._draw_marks(p, target, cw, ch)
         p.setRenderHint(QPainter.Antialiasing)
+        if ghosts:
+            self._draw_ghost_names(p)
         self._draw_repeat(p)
         if self.tool:
             self.tool.paint(p)
@@ -198,7 +266,9 @@ class Canvas(QWidget):
     def mousePressEvent(self, e):
         self.setFocus()
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and self._space):
-            self._pan = (e.position(), QPointF(self.offset))
+            if self.tool and e.buttons() & Qt.LeftButton and e.button() == Qt.MiddleButton:
+                self.tool.release(*self.to_cm(e.position()), e)      # a stroke ends where moving the chart begins
+            self._pan = (e.position(), QPointF(self.offset), e.button())
             self.setCursor(Qt.ClosedHandCursor)
         elif self.tool and e.button() in (Qt.LeftButton, Qt.RightButton):
             self.tool.press(*self.to_cm(e.position()), e)
@@ -216,10 +286,10 @@ class Canvas(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, e):
-        if self._pan and e.button() in (Qt.MiddleButton, Qt.LeftButton):
+        if self._pan and e.button() == self._pan[2]:
             self._pan = None
             self.update_cursor()
-        elif self.tool and e.button() == Qt.LeftButton:
+        elif self.tool and e.button() == Qt.LeftButton and not self._pan:
             self.tool.release(*self.to_cm(e.position()), e)
         self.update()
 
@@ -265,7 +335,15 @@ class Canvas(QWidget):
     def _report(self, x: float, y: float):
         s = self.shape
         r, c = self.cell_at(x, y)
-        if 0 <= r < s.rows and 0 <= c < s.cols:
+        on = 0 <= r < s.rows and 0 <= c < s.cols
+        m = self.ghost_map()
+        ghost = m.at(x, y) if m and not (on and s.mask[r, c]) else None
+        if ghost:
+            t = self.doc.shapes[ghost[0]]
+            r, c = divmod(ghost[1], t.cols)
+            col = self.doc.design.colour(int(self.doc.raster(t.name)[r, c]))
+            self.hovered.emit(f"Attached: {t.title.lower()}, row {r + 1}   needle {t.needle(c)}   {col.name if col else ''}")
+        elif on:
             v = int(self.doc.raster(self.state.panel)[r, c])
             col = self.doc.design.colour(v)
             self.hovered.emit(f"Row {r + 1}   needle {s.needle(c)}   "

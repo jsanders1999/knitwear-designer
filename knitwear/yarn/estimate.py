@@ -7,6 +7,7 @@ import numpy as np
 
 from ..design.model import NONE, Design, FairIsleLayer, Yarn
 from ..garment.engine import KEEP_SIZE, build_panels
+from ..garment.seams import BAND_PULL
 from ..garment.shape import PanelShape
 from ..templates.loader import pick
 
@@ -115,6 +116,17 @@ def neckbands(design: Design) -> list[tuple[int, int]]:
             st *= neck
         out.append((round(st), round(rows)))
     return out
+
+
+def band_sizes(design: Design) -> tuple[float, float]:
+    """Visible width in cm of the closed button band (0 for a jumper) and of the neckband."""
+    bands, g = neckbands(design), design.gauge()
+    v = design.garment.neckline == "v"
+    if design.garment.garment == "cardigan":
+        front = bands[0][0] * g.stitch_w * BAND_PULL if bands else 4.0
+        return front, front if v or len(bands) < 3 else bands[2][1] * g.row_h
+    neck = bands[0][1] * g.row_h if bands else 3.0
+    return 0.0, neck if v else neck / 2        # a round neckband and a polo collar are folded over
 
 
 def neckband_stitches(design: Design) -> int:

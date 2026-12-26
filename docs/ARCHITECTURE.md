@@ -97,6 +97,18 @@ def estimate(design: Design, shapes, rasters: dict[str, np.ndarray]) -> list[Usa
 def neckbands(design) -> list[tuple[int, int]]   # (stitches, rows), adapted to gauge and adjustments
 def neckband_stitches(design) -> int
 
+# garment/seams.py
+def seams(shapes, construction: str, band_cm=0.0) -> list[Seam]
+    # which edges are sewn together. Two Edges with the same `at` value meet there.
+# garment/sewing.py
+def sew(shapes, construction, band_cm, neckband_cm) -> Sewn
+    # one mesh: a Grid per panel, points on a seam are the same particle
+# garment/drape.py
+class Drape: step(n), done, pos, normals()       # lets the mesh settle over a Body
+# design/ghosts.py
+def ghost_map(name, shapes, seams, depth_cm) -> GhostMap
+    # which stitch of which attached piece lies where around a panel; .colours(rasters, band) paints it
+
 # garment/instructions.py
 def write_instructions(shape: PanelShape) -> list[str]
     # row-by-row shaping derived only from shape.mask, grouped ("Rows 185-290: decrease 1 stitch
@@ -119,6 +131,28 @@ isle motifs (16-bit greyscale, value = colour id + 1, 0 = transparent, top row o
 of the knitting) and `images/<key>.png`, `.jpg` and so on with the
 original imported files that a layer still uses. `design.json` gives the name of every member. Early
 versions called the same file `.knit` and left out the extension of the images; those still open.
+
+## Seams, ghosts and the 3D preview
+
+Seen from the right side the pieces follow each other from left to right around the body: front,
+left sleeve, back, right sleeve, front. So the right edge of the front meets the left edge of the
+back and nothing is ever mirrored. `seams()` is the only place that knows this; `sewing.py` uses the
+same edges.
+
+- **Ghosts**: every point near an edge is traced across the nearest seam, to the same place along the
+  seam and the same distance inwards. The result (panel and stitch for every ghost cell) depends only
+  on the outlines, so the chart keeps it and only looks up colours while drawing.
+- **Mesh**: a panel is a grid of levels and columns. The levels on the front follow from the hem, the
+  welt, the armhole and the neck; the other pieces take over the same levels through the seams, so
+  points match one to one. A garment is a closed surface with exactly four openings, which the tests
+  check for every booklet, garment and size.
+- **Draping**: position based dynamics in numpy, about two seconds, started again only when an outline
+  changes. Distances between stitches are kept within a few percent. The body is derived from the
+  garment, and the wearer keeps the shoulder line on top.
+- **Drawing**: `ui/preview.py`, OpenGL 3.3 core. All panels are in one picture with one pixel per
+  stitch. An exception that leaves `initializeGL` or `paintGL` crashes the program inside Qt, so both
+  catch everything and show a message. OpenGL does not draw with `QT_QPA_PLATFORM=offscreen`: the
+  tests cover everything up to the drawing itself, which has to be looked at on a real screen.
 
 ## Undo and memory
 

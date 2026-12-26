@@ -6,9 +6,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QDockWidget, QFileDialog,
-                               QLabel, QListWidget, QMainWindow, QScrollArea, QTabBar, QToolBar,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QDockWidget,
+                               QFileDialog, QHBoxLayout, QLabel, QListWidget, QMainWindow, QPushButton, QScrollArea, QTabBar,
+                               QToolBar, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
 from ..design import fairisle
@@ -22,8 +22,9 @@ from .canvas import Canvas
 from .dialogs import CopyDialog, ImageDialog
 from .docks import ColourPanel, GarmentPanel, LayerPanel, ToolOptions, YarnPanel
 from .document import Document
+from .preview import PreviewWindow
 from .state import UiState
-from .tools import ALL_TOOLS, Select
+from .tools import ALL_TOOLS, Select, StitchTool
 
 FILTER = "Knitwear design (*.zip)"
 OPEN_FILTER = "Knitwear design (*.zip *.knit)"      # .knit: the name used at first for the same zip file
@@ -43,7 +44,23 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(self.tabs)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 6, 0)
+        row.addWidget(self.tabs, 1)
+        self.preview = None                 # the 3D window, made when it is first opened
+        self.ghosts = QCheckBox("Attached pieces")
+        self.ghosts.setToolTip("Show the pieces that are sewn to this one, laid against its seams (A)")
+        self.ghost_depth = QComboBox()
+        for cm in (5, 10, 20, 40):
+            self.ghost_depth.addItem(f"{cm} cm", cm)
+        self.ghost_depth.setToolTip("How much of the attached pieces is shown")
+        row.addWidget(self.ghosts)
+        row.addWidget(self.ghost_depth)
+        show = QPushButton("3D preview")
+        show.setToolTip("See the pieces sewn together, from all sides (Ctrl+3)")
+        show.clicked.connect(self.show_preview)
+        row.addWidget(show)
+        lay.addLayout(row)
         lay.addWidget(self.canvas, 1)
         self.setCentralWidget(w)
 
@@ -68,6 +85,12 @@ class MainWindow(QMainWindow):
         self.resizeDocks([self.docks[0], self.docks[2]], [560, 290], Qt.Vertical)
         self.resizeDocks([self.docks[3], self.docks[4]], [330, 520], Qt.Vertical)
 
+        self.ghosts.setChecked(self.settings.value("ghosts", "false") == "true")
+        k = self.ghost_depth.findText(f"{self.settings.value('ghost_depth', 10)} cm")
+        self.ghost_depth.setCurrentIndex(k if k >= 0 else self.ghost_depth.findData(10))
+        self._ghosts()
+        self.ghosts.toggled.connect(self._ghosts)
+        self.ghost_depth.currentIndexChanged.connect(self._ghosts)
         self.where = QLabel()
         self.statusBar().addPermanentWidget(self.where)
         self.canvas.hovered.connect(self.where.setText)
@@ -154,10 +177,12 @@ class MainWindow(QMainWindow):
         self._action(m, "&Mirror this panel's artwork", self.mirror_panel)
 
         m = self.menuBar().addMenu("&View")
-        self._action(m, "&Fit panel", self.canvas.fit, "Ctrl+0")
+        self._action(m, "&Fit panel", lambda: (self._end_stroke(), self.canvas.fit()), "Ctrl+0")
         self._action(m, "Zoom &in", lambda: self.canvas.zoom(1.25), QKeySequence.ZoomIn)
         self._action(m, "Zoom &out", lambda: self.canvas.zoom(0.8), QKeySequence.ZoomOut)
         self._action(m, "&Grid", self._grid, "Ctrl+G", True, True)
+        self._action(m, "&Attached pieces", self.ghosts.toggle, "A")
+        self._action(m, "&3D preview", self.show_preview, "Ctrl+3")
         self.purl = self._action(m, "&Purl side (as on the machine)", self.canvas.set_flip, None, True, False)
         m.addSeparator()
         for d in self.docks:
@@ -265,6 +290,24 @@ class MainWindow(QMainWindow):
         moved = s.text(min(k, s.index())) == "Change order"
         self.state.selection = [] if moved else [i for i in self.state.selection if sel.item(i)]
         self.options.show_selection()
+
+    def _end_stroke(self):
+        """Finish a pencil stroke before the chart moves away under it."""
+        if isinstance(self.canvas.tool, StitchTool):
+            self.canvas.tool.finish()
+
+    def _ghosts(self, *_):
+        self._end_stroke()
+        on = self.ghosts.isChecked()
+        self.ghost_depth.setEnabled(on)
+        self.canvas.set_ghosts(on, self.ghost_depth.currentData())
+
+    def show_preview(self, *_):
+        if self.preview is None:
+            self.preview = PreviewWindow(self.doc, self)
+        self.preview.show()
+        self.preview.raise_()
+        self.preview.activateWindow()
 
     def _grid(self, on):
         self.canvas.show_grid = on
@@ -467,7 +510,11 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         if self.confirm_discard():
+            if self.preview is not None:
+                self.preview.shut_down()
             self.settings.setValue("geometry", self.saveGeometry())
+            self.settings.setValue("ghosts", "true" if self.ghosts.isChecked() else "false")
+            self.settings.setValue("ghost_depth", self.ghost_depth.currentData())
             self.later.stop()
             self.doc.undo.blockSignals(True)    # Qt still emits while it takes the window apart
             e.accept()

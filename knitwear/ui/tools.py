@@ -12,30 +12,13 @@ from ..design.fairisle import background, fill_motif
 from ..design.model import (NONE, FairIsleLayer, ImageLayer, Shape, StitchLayer, VectorLayer, new_id)
 from ..design.raster import flood_region, hit_test, layer_cells
 from ..design.transform import translate_shape
+from ..garment.seams import simplify as line_points
 from .canvas import ACCENT
 
 
 def simplify(pts, tol):
-    """Douglas-Peucker: drop points closer than ``tol`` to the line that remains."""
-    if len(pts) < 3:
-        return pts
-    a = np.array(pts, float)
-    keep = np.zeros(len(a), bool)
-    keep[[0, -1]] = True
-    todo = [(0, len(a) - 1)]
-    while todo:
-        i, j = todo.pop()
-        if j - i < 2:
-            continue
-        d, q = a[j] - a[i], a[i + 1:j] - a[i]
-        t = np.clip(q @ d / max(d @ d, 1e-12), 0, 1)
-        dist = np.hypot(*(q - t[:, None] * d).T)
-        k = int(dist.argmax())
-        if dist[k] > tol:
-            k += i + 1
-            keep[k] = True
-            todo += [(i, k), (k, j)]
-    return [p for p, k in zip(pts, keep) if k]
+    """Drop points closer than ``tol`` to the line that remains."""
+    return [pts[k] for k in line_points(pts, tol)] if len(pts) > 2 else pts
 
 
 class Tool:
@@ -124,6 +107,7 @@ class StitchTool(Tool):
         cell = self.canvas.cell_at(x, y)
         if self.hidden_welt(cell[0]):
             return
+        self._active, self._touched = self.state.layer_id, False
         self.layer = self.fairisle_at(*cell) or self.stitches()
         if self.layer is None:
             return
@@ -148,7 +132,11 @@ class StitchTool(Tool):
     def release(self, x, y, e):
         if self.last is not None:
             self.last = None
-            self.doc.commit(self.label)
+            if self._touched:
+                self.doc.commit(self.label)
+            else:                       # beside the piece: leave no layer, undo step or other trace
+                self.state.layer_id = self._active
+                self.doc.rollback()
 
     def finish(self):
         self.release(0, 0, None)
@@ -164,6 +152,7 @@ class StitchTool(Tool):
         s, l = self.shape, self.layer
         br = self._brush()
         pts = {(r + a, c + b) for r, c in cells for a in br for b in br}
+        self._touched |= any(0 <= r < s.rows and 0 <= c < s.cols and s.mask[r, c] for r, c in pts)
         if isinstance(l, FairIsleLayer):
             rows, cols = l.motif.shape
             covered = l.panel_rows(s)

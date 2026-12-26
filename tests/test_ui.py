@@ -14,7 +14,7 @@ from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
-from knitwear.design.model import NONE, FairIsleLayer, ImageLayer, StitchLayer, VectorLayer
+from knitwear.design.model import NONE, FairIsleLayer, ImageLayer, Shape, StitchLayer, VectorLayer
 from knitwear.garment.gauge import Swatch
 from knitwear.ui import docks, mainwindow
 
@@ -39,6 +39,8 @@ def win(app, monkeypatch, capfd):
     yield w
     w.doc.undo.setClean()
     w.close()
+    w.settings.remove("ghosts")
+    w.settings.remove("ghost_depth")
     w.deleteLater()
     printed = capfd.readouterr().err
     assert not errors, errors[0]
@@ -1021,3 +1023,117 @@ def test_an_old_knit_design_is_saved_as_zip(win, tmp_path, monkeypatch):
 def test_zip_is_added_to_a_name_without_it(win, tmp_path, monkeypatch):
     monkeypatch.setattr(mainwindow.QFileDialog, "getSaveFileName", lambda *a: (str(tmp_path / "my jumper"), ""))
     assert win.save_as() and (tmp_path / "my jumper.zip").exists()
+
+
+def chart(win):
+    return win.canvas.grab().toImage()
+
+
+def test_attached_pieces(win):
+    doc, c = win.doc, win.canvas
+    assert not c.ghosts and not win.ghost_depth.isEnabled()
+    x = c.shape.x0 * c.shape.gauge.stitch_w + 3          # 3 cm right of the front: the back's left side
+    before = chart(win).pixelColor(at(win, x, 10))
+    doc.design.panels["back"].layers.append(VectorLayer(shapes=[Shape("rect", [(-40, 5), (40, 15)], NONE, 1)]))
+    doc.commit("Band on the back")
+    assert chart(win).pixelColor(at(win, x, 10)) == before
+    win.ghosts.setChecked(True)
+    c.repaint()
+    blue = chart(win).pixelColor(at(win, x, 10))
+    plain = chart(win).pixelColor(at(win, x, 20))
+    assert blue != before and blue.lightness() < plain.lightness() - 20
+    assert 0 <= at(win, -x, 10).x() < at(win, x, 10).x() <= c.width()       # both sides fit on screen
+    said = []
+    c.hovered.connect(said.append)
+    QTest.mouseMove(c, at(win, x, 10))
+    assert said and said[-1].startswith("Attached: back, row")
+    # Drawing on the attached piece is not possible: it only shows.
+    win.use_tool("pencil")
+    drag(win, (x, 10), (x + 1, 10))
+    assert not doc.design.panels["back"].layers[1:] and not c.panel.layers and doc.undo.count() == 1
+    # Follows undo, garment changes, every panel and the purl side.
+    doc.undo.undo()
+    assert chart(win).pixelColor(at(win, x, 10)).lightness() > blue.lightness() + 20
+    for garment in ("cardigan", "jumper"):
+        doc.design.garment.garment = garment
+        doc.commit("Garment")
+        for k in range(win.tabs.count()):
+            win.tabs.setCurrentIndex(k)
+            for depth in range(win.ghost_depth.count()):
+                win.ghost_depth.setCurrentIndex(depth)
+                chart(win)
+    win.purl.trigger()
+    chart(win)
+    win.ghosts.setChecked(False)
+    assert not c.ghosts
+
+
+def test_strokes_beside_the_piece_leave_no_trace(win):
+    doc, c = win.doc, win.canvas
+    s = c.shape
+    win.ghosts.setChecked(True)
+    c.repaint()
+    row = s.rows - 5
+    inside_grid = (s.cell_to_cm(row, 5), s.cell_to_cm(row, 9))         # in the grid, beside the raglan edge
+    assert not s.mask[row, 5:10].any()
+    outside = ((s.x0 * s.gauge.stitch_w + 3, 10), (s.x0 * s.gauge.stitch_w + 5, 12))
+    for tool in ("pencil", "eraser"):
+        win.use_tool(tool)
+        for a, b in (inside_grid, outside):
+            drag(win, a, b)
+            assert not c.panel.layers and doc.undo.count() == 0 and doc.undo.isClean()
+    # Neither a hidden nor another active layer changes, and redo stays possible.
+    fair, top = FairIsleLayer(motif=np.zeros((4, 4), np.int16)), StitchLayer(name="Top", visible=False)
+    c.panel.layers += [fair, top]
+    doc.commit("Layers")
+    doc.design.neckband_colour = 1
+    doc.commit("Neckband")
+    doc.undo.undo()
+    win.use_tool("pencil")
+    win.state.layer_id = fair.id
+    drag(win, *outside)
+    assert win.state.layer_id == fair.id and not c.panel.layers[1].visible and doc.undo.canRedo()
+    # A stroke that starts beside the piece and runs onto it counts.
+    win.state.layer_id = top.id
+    drag(win, outside[0], (0, 10))
+    assert doc.undo.undoText() == "Stitches" and c.panel.layers[1].cells.size
+
+
+def test_wheel_button_during_a_stroke(win):
+    c, count = win.canvas, lambda: int((win.doc.raster("front") == 3).sum())
+    win.use_tool("pencil")
+    win.state.set_colour(3)
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, at(win, -3, 10))
+    QTest.mouseMove(c, at(win, -2, 10))
+    QTest.mousePress(c, Qt.MiddleButton, Qt.NoModifier, at(win, -2, 10))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, at(win, -2, 10))
+    QTest.mouseRelease(c, Qt.MiddleButton, Qt.NoModifier, at(win, -2, 10))
+    before = count()
+    assert before and win.doc.undo.count() == 1 and c._pan is None
+    QTest.mouseMove(c, at(win, 8, 30))
+    assert count() == before
+
+
+def test_attached_pieces_during_a_stroke(win):
+    c = win.canvas
+    win.use_tool("pencil")
+    win.state.set_colour(3)
+    win.ghosts.setChecked(False)
+    c.repaint()
+    p = at(win, 0, 20)
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, p)
+    QTest.keyClick(c, Qt.Key_A)
+    c.repaint()
+    assert c.ghosts
+    QTest.mouseMove(c, p + QPoint(1, 0))
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, p + QPoint(1, 0))
+    assert (win.doc.raster("front") == 3).sum() == 1
+
+
+@pytest.mark.parametrize("stored,shown", [("abc", 10), ("", 10), ("10.0", 10), ("15", 10), ("20", 20)])
+def test_stored_ghost_depth(win, stored, shown):
+    win.settings.setValue("ghost_depth", stored)
+    w = mainwindow.MainWindow()
+    assert w.ghost_depth.currentData() == shown
+    w.doc.undo.setClean()
+    w.close()

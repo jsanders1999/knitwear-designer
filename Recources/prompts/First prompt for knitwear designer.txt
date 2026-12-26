@@ -1,0 +1,24 @@
+﻿# I want you to design an application that I can use to design intarsia and fairisle knitwear for the knitting machine
+
+
+# First, as context read the attached resources in the repository. The singer patterns are scanned images of instruction booklets. Can you verify whether you can read the text or not?
+
+
+# The knitwear designer has the following requirements:
+
+
+Requirements:
+* Be able to switch to different garment size templates. For instance, based on the singer 4ply, 3ply or 2ply templates.
+* Be able to scale the width of the pixels based on a test swatch
+* Be able to efficiently design intarsia patterns through drawing straight lines, polygons, circles, freehand lines, etc with different colors and thicknesses.
+* Be able to import images which will be cast to the pixels representing the stitches
+* Run locally in python
+* Be able to store designs 
+* Be able to design fair isle patterns with repetition automatically enforced in the designer
+* Raglan or straight
+* Count the number of pixels of each color to estimate yarn usage
+
+
+# To start, list the components that are needed for such an implementation. Make a plan for how the data will be stored. Then, make a plan for how to implement the core software to implement the graphical interface. As listed in the requirements, both the pattern design tools as well as the garment scaling aspects are important. 
+
+Once I have approved or fine-tuned your plans, I will tell you to start implementing the codebase in python.

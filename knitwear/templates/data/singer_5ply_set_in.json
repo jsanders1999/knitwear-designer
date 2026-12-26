@@ -1,0 +1,331 @@
+{
+ "id": "singer_5ply_set_in",
+ "name": "Singer 5 ply set-in",
+ "ply": 5,
+ "construction": "set_in",
+ "source": "singer_jumpers_and_cardigans_set-in_sleeves_5_ply.pdf",
+ "yarn": "Patons Bluebell or 5 ply Harmony",
+ "tension": "7",
+ "gauge": {
+  "stitches": 29,
+  "rows": 42
+ },
+ "sizes": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
+ "corrections": [
+  "pieces.cardigan_front.armhole expect_stitches, size F (page 17, step 4): printed 49, used 51. 67 - 4 - 5 - 7 = 51, and 51 - 10 - 9 = 32 matches step 8. Check value only, the shape is not affected.",
+  "pieces.cardigan_front.armhole expect_stitches, size G (page 17, step 4): printed 50, used 52. 73 - 5 - 5 - 11 = 52. Check value only, the shape is not affected.",
+  "pieces.cardigan_front.armhole expect_stitches, size H (page 17, step 4): printed 54, used 56. 79 - 6 - 6 - 11 = 56, and 56 - 11 - 10 = 35 matches step 8. Check value only, the shape is not affected.",
+  "necks.cardigan_round.times, size G (page 17, step 7): printed 9, used 10. 52 - 32 = 20 stitches must go and 10 are cast off (step 6), leaving 10. The cast-off row equals the 4 ply set-in booklet for sizes B-J, which also has 10 cast off and 10 decreases for G.",
+  "pieces.cardigan_short_sleeve.cast_on, size D (page 19, step 1): printed 77, used 79. 4 more than the jumper short sleeve, as in the other sizes, and 7 increases then reach the 93 stitches that the long sleeve cap starts from.",
+  "pieces.cardigan_short_sleeve.increase.stitches_after, size D (page 19, step 5): printed 91, used 93. The cap follows the long sleeve, which has 93 stitches and leaves the printed 17.",
+  "pieces.cardigan_short_sleeve.cast_on, size H (page 19, step 1): printed 99, used 97. 4 more than the jumper short sleeve, as in the other sizes, and 7 increases then reach the 111 stitches that the long sleeve cap starts from.",
+  "pieces.cardigan_short_sleeve.increase.stitches_after, size H (page 19, step 5): printed 113, used 111. The cap follows the long sleeve, which has 111 stitches and leaves the printed 21."
+ ],
+ "measurements": {
+  "jumper": {
+   "chest": [48, 56, 63, 71, 79, 86, 94, 102, 109, 117],
+   "garment": [53, 61, 69, 76, 84, 91, 99, 107, 114, 122],
+   "length": [28, 34, 39, 44, 50, 60, 61, 62, 66, 67],
+   "sleeve_long": [17, 28, 33, 38, 41, 43, 43, 43, 46, 46],
+   "sleeve_short": [5, 6, 6, 6, 6, 8, 8, 8, 8, 8]
+  },
+  "cardigan": {
+   "chest": [48, 56, 63, 71, 79, 86, 94, 102, 109, 117],
+   "garment": [56, 63, 71, 79, 86, 94, 102, 109, 117, 124],
+   "length": [29, 36, 41, 46, 51, 61, 62, 63, 65, 67],
+   "sleeve_long": [18, 29, 34, 39, 42, 44, 44, 44, 47, 47],
+   "sleeve_short": [5, 6, 6, 6, 6, 8, 8, 8, 8, 8]
+  }
+ },
+ "pieces": {
+  "jumper_back": {
+   "page": 7,
+   "cast_on": [79, 87, 97, 109, 119, 131, 143, 153, 165, 177],
+   "welt": {
+    "hem": 40,
+    "rib": 20
+   },
+   "body_rows": [48, 64, 78, 90, 104, 140, 140, 140, 146, 146],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [4, 4, 4, 4, 4, 4, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [2, 3, 3, 4, 4, 5, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [4, 4, 5, 6, 4, 6, 10, 10, 12, 13]
+    },
+    {
+     "op": "expect_stitches",
+     "stitches": [59, 65, 73, 81, 95, 101, 103, 109, 117, 123]
+    },
+    {
+     "op": "straight_to",
+     "row": [54, 58, 66, 74, 78, 82, 88, 90, 102, 104]
+    },
+    {
+     "op": "shoulder",
+     "stitches": [8, 6, 7, 8, 10, 8, 8, 7, 7, 6],
+     "times": [2, 3, 3, 3, 3, 4, 4, 5, 5, 6]
+    }
+   ],
+   "remaining": [27, 29, 31, 33, 35, 37, 39, 39, 47, 51]
+  },
+  "jumper_long_sleeve": {
+   "page": 10,
+   "cast_on": [41, 43, 51, 57, 61, 63, 65, 69, 75, 79],
+   "welt": {
+    "hem": 40,
+    "rib": 20
+   },
+   "increase": {
+    "first": [4, 4, 4, 4, 4, 2, 2, 2, 2, 2],
+    "every": [5, 7, 7, 7, 8, 8, 8, 8, 8, 8],
+    "times": [9, 11, 13, 16, 18, 18, 18, 19, 21, 22],
+    "stitches_after": [59, 65, 77, 89, 97, 99, 101, 107, 117, 123]
+   },
+   "body_rows": [58, 100, 116, 136, 148, 160, 160, 160, 174, 174],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [4, 4, 4, 4, 4, 4, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [6, 9, 6, 7, 7, 10, 11, 16, 13, 12]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [14, 14, 22, 26, 30, 28, 26, 22, 30, 32]
+    }
+   ],
+   "total_rows": [28, 34, 36, 42, 46, 50, 50, 56, 58, 58],
+   "remaining": [11, 11, 13, 15, 15, 15, 17, 19, 19, 21]
+  },
+  "jumper_short_sleeve": {
+   "page": 11,
+   "cast_on": [45, 51, 63, 75, 83, 85, 87, 93, 103, 109],
+   "welt": {
+    "hem": 20,
+    "rib": 10
+   },
+   "increase": {
+    "first": 2,
+    "every": [2, 2, 2, 2, 2, 3, 3, 3, 3, 3],
+    "times": 7,
+    "stitches_after": [59, 65, 77, 89, 97, 99, 101, 107, 117, 123]
+   },
+   "body_rows": [16, 20, 20, 20, 20, 24, 24, 24, 24, 24],
+   "same_as": "jumper_long_sleeve"
+  },
+  "cardigan_back": {
+   "page": 15,
+   "cast_on": [83, 91, 101, 113, 123, 135, 147, 157, 169, 181],
+   "welt": {
+    "hem": 40,
+    "rib": 20
+   },
+   "body_rows": [52, 68, 82, 94, 108, 144, 144, 144, 150, 150],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [4, 4, 4, 4, 4, 4, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [2, 3, 3, 4, 4, 5, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [5, 5, 6, 7, 5, 7, 11, 11, 13, 14]
+    },
+    {
+     "op": "expect_stitches",
+     "stitches": [61, 67, 75, 83, 97, 103, 105, 111, 119, 125]
+    },
+    {
+     "op": "straight_to",
+     "row": [56, 60, 68, 76, 80, 84, 90, 92, 104, 106]
+    },
+    {
+     "op": "shoulder",
+     "stitches": [8, 6, 7, 8, 10, 8, 8, 7, 7, 6],
+     "times": [2, 3, 3, 3, 3, 4, 4, 5, 5, 6]
+    }
+   ],
+   "remaining": [29, 31, 33, 35, 37, 39, 41, 41, 49, 53]
+  },
+  "cardigan_front": {
+   "page": 16,
+   "half": true,
+   "cast_on": [41, 45, 49, 55, 61, 67, 73, 79, 83, 89],
+   "welt": {
+    "hem": 40,
+    "rib": 20
+   },
+   "body_rows": [52, 68, 82, 94, 108, 144, 144, 144, 150, 150],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [4, 4, 4, 4, 4, 4, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [2, 3, 3, 4, 4, 5, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [5, 5, 6, 7, 5, 7, 11, 11, 13, 14]
+    },
+    {
+     "op": "expect_stitches",
+     "stitches": [30, 33, 36, 40, 48, 51, 52, 56, 58, 61]
+    },
+    {
+     "op": "straight_to",
+     "row": [56, 60, 68, 76, 80, 84, 90, 92, 104, 106]
+    },
+    {
+     "op": "shoulder",
+     "stitches": [8, 6, 7, 8, 10, 8, 8, 7, 7, 6],
+     "times": [2, 3, 3, 3, 3, 4, 4, 5, 5, 6]
+    }
+   ]
+  },
+  "cardigan_long_sleeve": {
+   "page": 18,
+   "cast_on": [45, 47, 55, 61, 65, 67, 69, 73, 79, 83],
+   "welt": {
+    "hem": 40,
+    "rib": 20
+   },
+   "increase": {
+    "first": [2, 2, 2, 2, 2, 6, 6, 6, 6, 6],
+    "every": [5, 7, 7, 7, 8, 8, 8, 8, 8, 8],
+    "times": [9, 11, 13, 16, 18, 18, 18, 19, 21, 22],
+    "stitches_after": [63, 69, 81, 93, 101, 103, 105, 111, 121, 127]
+   },
+   "body_rows": [62, 104, 120, 140, 152, 164, 164, 164, 180, 180],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [4, 4, 4, 4, 4, 4, 5, 6, 6, 7]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [7, 10, 7, 8, 8, 11, 12, 17, 14, 13]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [14, 14, 22, 26, 30, 28, 26, 22, 30, 32]
+    }
+   ],
+   "total_rows": [30, 36, 38, 44, 48, 52, 52, 58, 60, 60],
+   "remaining": [13, 13, 15, 17, 17, 17, 19, 21, 21, 23]
+  },
+  "cardigan_short_sleeve": {
+   "page": 19,
+   "cast_on": [49, 55, 67, 79, 87, 89, 91, 97, 107, 113],
+   "welt": {
+    "hem": 20,
+    "rib": 10
+   },
+   "increase": {
+    "first": 2,
+    "every": [2, 2, 2, 2, 2, 3, 3, 3, 3, 3],
+    "times": 7,
+    "stitches_after": [63, 69, 81, 93, 101, 103, 105, 111, 121, 127]
+   },
+   "body_rows": [16, 20, 20, 20, 20, 24, 24, 24, 24, 24],
+   "same_as": "cardigan_long_sleeve"
+  }
+ },
+ "necks": {
+  "jumper_v": {
+   "page": 8,
+   "start_row": 2,
+   "centre": 1,
+   "every": 4,
+   "times": [13, 14, 15, 16, 17, 18, 19, 19, 23, 25]
+  },
+  "jumper_round": {
+   "page": 9,
+   "start_row": [34, 38, 46, 52, 52, 56, 60, 62, 68, 70],
+   "centre": [15, 17, 17, 19, 19, 21, 21, 21, 25, 27],
+   "every": 2,
+   "times": [6, 6, 7, 7, 8, 8, 9, 9, 11, 12]
+  },
+  "cardigan_v": {
+   "page": 16,
+   "start_row": 2,
+   "centre": 1,
+   "every": 4,
+   "times": [13, 14, 14, 15, 17, 18, 19, 20, 22, 24]
+  },
+  "cardigan_round": {
+   "page": 17,
+   "start_row": [30, 38, 46, 52, 52, 56, 60, 62, 68, 70],
+   "centre": [8, 9, 9, 9, 10, 10, 10, 11, 12, 13],
+   "every": 2,
+   "times": [6, 6, 6, 7, 8, 9, 10, 10, 11, 12]
+  }
+ },
+ "neckbands": {
+  "jumper_round": [
+   {
+    "stitches": [95, 99, 101, 109, 119, 125, 133, 137, 161, 171],
+    "rows": [24, 28, 28, 28, 28, 30, 30, 30, 30, 30]
+   }
+  ],
+  "jumper_polo": [
+   {
+    "stitches": [95, 99, 101, 109, 119, 125, 133, 137, 161, 171],
+    "rows": [40, 60, 60, 60, 60, 70, 70, 70, 70, 70]
+   }
+  ],
+  "jumper_v": [
+   {
+    "stitches": [165, 171, 193, 135, 139, 149, 161, 165, 183, 189],
+    "rows": 12
+   },
+   {
+    "stitches": [null, null, null, 79, 83, 89, 95, 99, 113, 115],
+    "rows": 12
+   }
+  ],
+  "cardigan_v": [
+   {
+    "stitches": 15,
+    "rows": [250, 308, 352, 392, 428, 516, 524, 532, 568, 580]
+   }
+  ],
+  "cardigan_round": [
+   {
+    "stitches": 15,
+    "rows": [120, 140, 160, 178, 190, 227, 236, 236, 250, 250]
+   },
+   {
+    "stitches": 15,
+    "rows": [120, 140, 160, 178, 190, 227, 236, 236, 250, 250]
+   },
+   {
+    "stitches": [103, 105, 105, 113, 121, 133, 135, 141, 165, 165],
+    "rows": 12
+   }
+  ]
+ }
+}

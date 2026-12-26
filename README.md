@@ -1,2 +1,40 @@
 # knitwear-designer
-A vibe coded knitwear designer, meant for designing fairisle and intarsia gaments to knit on the knitting machine
+A vibe coded knitwear designer, meant for designing fairisle and intarsia garments to knit on the knitting machine
+
+It runs locally in Python. Garment shapes come from the Singer Classic Series booklets, the drawing
+grid has the proportions of your own test swatch, and every colour is counted to estimate yarn.
+
+## Install and start
+
+Python 3.10 or newer.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m knitwear
+```
+
+## How to use it
+
+1. **Garment**: choose a pattern (2, 3, 4 or 8 ply raglan; 4 or 5 ply set-in), size, neckline, sleeve
+   and welt. "Rounded" is the neckline drawn in the size I spreadsheet, scaled to the other sizes;
+   *Edit curve* changes it.
+2. **Yarn and swatches**: enter the width, height, stitches, rows and weight of a rested swatch. It
+   sets the gauge and the stitches per gram. A rib and a fair isle swatch are optional.
+3. **Gauge from / Keep**: with *Booklet stitch counts* the swatch changes the finished size; with
+   *Booklet size in cm* stitches, rows and shapings are recalculated from the swatch.
+4. **Draw**. Shapes stay editable (Select tool). Shift draws circles, squares and 45 degree lines.
+   Wheel zooms, space or the middle button moves the chart, Ctrl+0 fits it.
+5. **Fair isle**: Layers > Add > Fair isle. Edit one repeat, in the panel or with the Stitches tool on
+   the chart, and every copy follows. Widths are limited to divisors of the 24-stitch punchcard. The
+   Checks tab warns about long floats, more than two colours in a row, artwork that the card does not
+   knit and seams that do not match. To change one stitch only, add a Stitches layer first.
+6. **Images**: File > Import image, choose the yarn colours, then move and resize it on the panel. For
+   logos and drawings there are options to keep thin lines and to leave out the background.
+7. **Save** as a `.knit` file; export charts with shaping instructions (PDF), a panel (PNG) or a
+   punchcard. Charts can show the purl side, which is what you see on the machine.
+
+## For developers
+
+`docs/ARCHITECTURE.md` describes the modules, the template format and the file format.
+Run the tests with `.venv/bin/python -m pytest`.

@@ -1,0 +1,276 @@
+{
+ "id": "singer_8ply_raglan",
+ "name": "Singer 8 ply raglan",
+ "ply": 8,
+ "construction": "raglan",
+ "source": "singer_series_5_8_ply_jumpers_and_cardigans_raglan_sleeves.pdf",
+ "yarn": "Patons Totem or Treasure 8 ply",
+ "tension": "10",
+ "gauge": {
+  "stitches": 24,
+  "rows": 32
+ },
+ "sizes": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
+ "corrections": [
+  "necks.jumper_round.times, size G (page 10, step 5): printed 5, used 4. 17 stitches each side of the 21 at the centre, less 11 armhole decreases and the last 2 stitches, leaves 4; 21 + 2x4 + 2 = 31 matches the back neck, as in every other size."
+ ],
+ "measurements": {
+  "jumper": {
+   "chest": [48, 56, 63, 71, 79, 86, 94, 102, 109, 117],
+   "garment": [53, 61, 69, 76, 84, 91, 99, 107, 114, 122],
+   "length": [28, 34, 39, 44, 50, 60, 61, 62, 66, 67],
+   "sleeve_long": [17, 28, 33, 38, 41, 43, 43, 43, 46, 46],
+   "sleeve_short": [5, 6, 6, 6, 6, 8, 8, 8, 8, 8]
+  },
+  "cardigan": {
+   "chest": [48, 56, 63, 71, 79, 86, 94, 102, 109, 117],
+   "garment": [56, 63, 71, 79, 86, 94, 102, 109, 117, 124],
+   "length": [29, 36, 41, 46, 51, 61, 62, 63, 65, 67],
+   "sleeve_long": [18, 29, 34, 39, 42, 44, 44, 44, 47, 47],
+   "sleeve_short": [5, 6, 6, 6, 6, 8, 8, 8, 8, 8]
+  }
+ },
+ "pieces": {
+  "jumper_back": {
+   "page": 8,
+   "cast_on": [63, 71, 81, 91, 99, 107, 117, 125, 135, 143],
+   "welt": {
+    "hem": 32,
+    "rib": 16
+   },
+   "body_rows": [28, 48, 58, 68, 80, 100, 108, 108, 124, 124],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [3, 3, 3, 3, 3, 3, 4, 5, 5, 6]
+    },
+    {
+     "op": "decrease",
+     "every": 4,
+     "times": [3, 2, 1, null, null, null, null, null, null, null]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [null, null, null, null, 4, 6, 8, 8, 8, 8]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [15, 19, 24, 29, 29, 30, 31, 33, 37, 39]
+    }
+   ],
+   "total_rows": [42, 48, 54, 60, 64, 68, 72, 76, 84, 88],
+   "remaining": [21, 23, 25, 27, 27, 29, 31, 33, 35, 37]
+  },
+  "jumper_long_sleeve": {
+   "page": 11,
+   "cast_on": [37, 39, 41, 43, 51, 53, 57, 59, 61, 63],
+   "welt": {
+    "hem": 32,
+    "rib": 16
+   },
+   "increase": {
+    "first": [5, 7, 7, 7, 7, 7, 7, 6, 6, 6],
+    "every": [5, 7, 7, 7, 7, 7, 7, 6, 6, 6],
+    "times": [7, 8, 10, 12, 14, 15, 15, 16, 18, 19],
+    "stitches_after": [51, 55, 61, 67, 79, 83, 87, 91, 97, 101]
+   },
+   "body_rows": [44, 76, 92, 106, 116, 124, 124, 124, 132, 132],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [3, 3, 3, 3, 3, 3, 4, 5, 5, 6]
+    },
+    {
+     "op": "decrease",
+     "every": 4,
+     "times": [3, 3, 3, 3, null, null, null, 1, 3, 4]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [null, null, null, null, 2, 2, null, null, null, null]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [15, 17, 20, 23, 30, 32, 35, 35, 35, 35]
+    }
+   ],
+   "total_rows": [42, 48, 54, 60, 64, 68, 72, 76, 84, 88],
+   "remaining": [9, 9, 9, 9, 9, 9, 9, 9, 11, 11]
+  },
+  "cardigan_back": {
+   "page": 15,
+   "cast_on": [67, 75, 85, 95, 103, 111, 121, 129, 139, 147],
+   "welt": {
+    "hem": 32,
+    "rib": 16
+   },
+   "body_rows": [30, 50, 60, 70, 82, 102, 110, 110, 126, 126],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [3, 3, 3, 3, 3, 3, 4, 5, 5, 6]
+    },
+    {
+     "op": "decrease",
+     "every": 4,
+     "times": [3, 2, 1, null, null, null, null, null, null, null]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [null, null, null, null, 4, 6, 8, 8, 8, 8]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [16, 20, 25, 30, 30, 31, 32, 34, 38, 40]
+    }
+   ],
+   "total_rows": [44, 50, 56, 62, 66, 70, 74, 78, 86, 90],
+   "remaining": [23, 25, 27, 29, 29, 31, 33, 35, 37, 39]
+  },
+  "cardigan_front": {
+   "page": 16,
+   "half": true,
+   "cast_on": [33, 37, 41, 47, 51, 55, 59, 63, 69, 73],
+   "welt": {
+    "hem": 32,
+    "rib": 16
+   },
+   "body_rows": [30, 50, 60, 70, 82, 102, 110, 110, 126, 126],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [3, 3, 3, 3, 3, 3, 4, 5, 5, 6]
+    },
+    {
+     "op": "decrease",
+     "every": 4,
+     "times": [3, 2, 1, null, null, null, null, null, null, null]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [null, null, null, null, 4, 6, 8, 8, 8, 8]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [15, 19, 24, 29, 29, 30, 31, 33, 37, 39]
+    }
+   ]
+  },
+  "cardigan_long_sleeve": {
+   "page": 18,
+   "cast_on": [39, 41, 43, 45, 53, 55, 59, 61, 63, 65],
+   "welt": {
+    "hem": 32,
+    "rib": 16
+   },
+   "increase": {
+    "first": [5, 7, 7, 7, 7, 7, 7, 6, 6, 6],
+    "every": [5, 7, 7, 7, 7, 7, 7, 6, 6, 6],
+    "times": [7, 8, 10, 12, 14, 15, 15, 16, 18, 19],
+    "stitches_after": [53, 57, 63, 69, 81, 85, 89, 93, 99, 103]
+   },
+   "body_rows": [46, 78, 94, 108, 118, 126, 126, 126, 136, 136],
+   "armhole": [
+    {
+     "op": "cast_off",
+     "stitches": [3, 3, 3, 3, 3, 3, 4, 5, 5, 6]
+    },
+    {
+     "op": "decrease",
+     "every": 4,
+     "times": [3, 3, 3, 3, null, null, null, 1, 3, 4]
+    },
+    {
+     "op": "decrease",
+     "every": 1,
+     "times": [null, null, null, null, 2, 2, null, null, null, null]
+    },
+    {
+     "op": "decrease",
+     "every": 2,
+     "times": [16, 18, 21, 24, 31, 33, 36, 36, 36, 36]
+    }
+   ],
+   "total_rows": [44, 50, 56, 62, 66, 70, 74, 78, 86, 90],
+   "remaining": [9, 9, 9, 9, 9, 9, 9, 9, 11, 11]
+  }
+ },
+ "necks": {
+  "jumper_v": {
+   "page": 9,
+   "start_row": 2,
+   "centre": 1,
+   "every": 4,
+   "times": [9, 10, 11, 12, 12, 13, 14, 15, 16, 17]
+  },
+  "jumper_round": {
+   "page": 10,
+   "start_row": [26, 30, 34, 38, 42, 44, 48, 50, 56, 56],
+   "centre": [11, 13, 15, 17, 17, 19, 21, 21, 23, 25],
+   "every": 3,
+   "times": [4, 4, 4, 4, 4, 4, 4, 5, 5, 5]
+  },
+  "cardigan_v": {
+   "page": 16,
+   "start_row": 2,
+   "centre": 1,
+   "every": 4,
+   "times": [9, 10, 10, 12, 12, 13, 13, 14, 16, 17]
+  },
+  "cardigan_round": {
+   "page": 17,
+   "start_row": [26, 30, 34, 38, 42, 44, 48, 50, 56, 56],
+   "centre": [6, 6, 6, 8, 8, 8, 8, 9, 11, 12],
+   "every": 3,
+   "times": [4, 5, 5, 5, 5, 6, 6, 6, 6, 6]
+  }
+ },
+ "neckbands": {
+  "jumper_round": [
+   {
+    "stitches": [89, 91, 99, 107, 107, 115, 119, 125, 137, 149],
+    "rows": [20, 22, 22, 22, 22, 24, 24, 24, 24, 24]
+   }
+  ],
+  "jumper_polo": [
+   {
+    "stitches": [89, 91, 99, 107, 107, 115, 119, 125, 137, 149],
+    "rows": [40, 45, 45, 45, 45, 50, 50, 50, 50, 50]
+   }
+  ],
+  "jumper_v": [
+   {
+    "stitches": [109, 119, 129, 147, 151, 165, 179, 185, 199, 199],
+    "rows": 10
+   }
+  ],
+  "cardigan_v": [
+   {
+    "stitches": 13,
+    "rows": [234, 274, 308, 342, 374, 424, 450, 460, 514, 524]
+   }
+  ],
+  "cardigan_round": [
+   {
+    "stitches": 13,
+    "rows": [88, 113, 118, 134, 152, 169, 183, 183, 208, 208]
+   },
+   {
+    "stitches": 13,
+    "rows": [88, 113, 118, 134, 152, 169, 183, 183, 208, 208]
+   },
+   {
+    "stitches": [91, 95, 101, 111, 111, 117, 121, 127, 141, 153],
+    "rows": 10
+   }
+  ]
+ }
+}

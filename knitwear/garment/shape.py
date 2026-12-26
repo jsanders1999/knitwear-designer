@@ -71,6 +71,11 @@ class PanelShape:
         return self.rows * self.gauge.row_h
 
     @property
+    def body_cm(self) -> float:
+        """Height above the welt."""
+        return (self.rows - self.welt_rows) * self.gauge.row_h
+
+    @property
     def stitch_count(self) -> int:
         return int(self.mask.sum())
 

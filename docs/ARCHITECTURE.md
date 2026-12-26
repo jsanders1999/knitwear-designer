@@ -123,3 +123,12 @@ of the knitting) and `images/<key>` with the original imported files that a laye
 `Design.snapshot(previous)` copies the design but shares every part that is equal to `previous`, so
 an undo step costs about as much memory as the change itself. Snapshots must never be edited;
 `Document` restores a full copy. A `FairIsleLayer` with `height` 0 runs up to the top of the panel.
+
+## Interface conventions
+
+- `UiState.selection` is a list of `(layer id, shape index)`, or `(layer id, None)` for an image.
+  `Select.items()` resolves it and skips entries that are gone; `Select.selected()` gives the one
+  object if exactly one is selected (only then there are corner handles).
+- Messages and questions go through `ui/ask.py`, never through `QMessageBox.question` and the like.
+  Qt on GNOME/Wayland makes windows with a fixed size 20 pixels too small, which cuts off buttons.
+- `ImageDialog` works on a copy of the `ImageLayer`; `apply()` copies size and colours back.

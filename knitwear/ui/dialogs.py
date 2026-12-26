@@ -2,17 +2,19 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QHBoxLayout,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget)
 
 from ..design.images import quantise, suggest_colours
 from ..design.model import Colour, ImageLayer
+from ..design.raster import MAX_IMAGE_CELLS, rasterise
 from ..garment.gauge import Swatch
 from ..garment.neckline import ROUNDED_CURVE
-from .widgets import DSpin, Spin, colour_icon
+from .widgets import DSpin, Spin, cells_image, colour_icon
 
 
 def _buttons(dlg: QDialog) -> QDialogButtonBox:
@@ -88,51 +90,116 @@ class YarnDialog(QDialog):
 
 
 class ImageDialog(QDialog):
-    """Choose which yarn colours an image is reduced to, with a preview in stitches."""
+    """Size of an image on the panel and the yarn colours it is reduced to, with a preview in stitches."""
+    PREVIEW = 420, 460      # pixels
 
-    def __init__(self, data: bytes, design, w: int, h: int, aspect: float, layer: ImageLayer | None = None, parent=None):
+    def __init__(self, data: bytes, design, panel, shape, layer: ImageLayer, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Image to stitches")
-        self.data, self.cells, self.aspect = data, (max(1, w), max(1, h)), aspect
+        self.data, self.panel, self.shape = data, panel, shape
+        self.layer = copy.deepcopy(layer)       # the design changes only in apply()
+        self.ratio = layer.h / layer.w
+        self.new = not any(l.id == layer.id for l in panel.layers)      # then it is placed for the user
         self.colours = copy.deepcopy(design.colours)        # may get suggested colours added
         self.first_new = len(self.colours)
-        self.design = design
+        self.sketch = dataclasses.replace(design, colours=self.colours,
+                                          images={**design.images, layer.image_key: data})
+        self.yarn = design.yarns[0].id if design.yarns else ""
+        self.width = DSpin(0.1, 999, layer.w, " cm")
+        self.height = DSpin(0.1, 999, layer.h, " cm")
+        for w in (self.width, self.height):
+            w.setKeyboardTracking(True)
+        name = shape.title.lower()
+        wide, whole = QPushButton(f"As wide as the {name}"), QPushButton(f"Fit inside the {name}")
+        self.size_note = QLabel()
+        self.size_note.setWordWrap(True)
+        self.size_note.setMinimumHeight(3 * self.fontMetrics().lineSpacing() + 2)
         self.list = QListWidget()
         self.dither = QCheckBox("Mix colours for shading (many colour changes)")
         self.lines = QCheckBox("Keep lines thinner than a stitch")
         self.cut = QCheckBox("Leave out the background around the picture")
-        chosen = layer.colours if layer else None
-        if layer:
-            self.dither.setChecked(layer.dither)
-            self.lines.setChecked(layer.keep_lines)
-            self.cut.setChecked(layer.cut_background)
+        self.dither.setChecked(layer.dither)
+        self.lines.setChecked(layer.keep_lines)
+        self.cut.setChecked(layer.cut_background)
         self.count = Spin(2, 12, 4)
         suggest = QPushButton("Take colours from the image")
         suggest.clicked.connect(self._suggest)
         self.preview = QLabel()
-        self.preview.setMinimumSize(360, 360)
+        self.preview.setFixedSize(*self.PREVIEW)
         self.preview.setAlignment(Qt.AlignCenter)
+        self.alone = QCheckBox("Show the image only, enlarged")
         left = QVBoxLayout()
+        size = QFormLayout()
+        size.addRow("Width", self.width)
+        size.addRow("Height", self.height)
+        left.addLayout(size)
+        r = QHBoxLayout()
+        r.addWidget(wide)
+        r.addWidget(whole)
+        left.addLayout(r)
+        left.addWidget(self.size_note)
         left.addWidget(QLabel("Yarn colours to use"))
-        left.addWidget(self.list)
+        left.addWidget(self.list, 1)
         r = QHBoxLayout()
         r.addWidget(self.count)
         r.addWidget(suggest)
         left.addLayout(r)
-        for w_ in (self.dither, self.lines, self.cut):
-            left.addWidget(w_)
+        for w in (self.dither, self.lines, self.cut):
+            left.addWidget(w)
+        right = QVBoxLayout()
+        right.addWidget(self.preview, 1)
+        right.addWidget(self.alone)
         top = QHBoxLayout()
         top.addLayout(left)
-        top.addWidget(self.preview, 1)
+        top.addLayout(right, 1)
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         self.box = _buttons(self)
         lay.addWidget(self.box)
-        self._fill(set(chosen) if chosen else {c.id for c in self.colours})
+        self._fill(set(layer.colours) or {c.id for c in self.colours})
         self.list.itemChanged.connect(self._render)
-        for w_ in (self.dither, self.lines, self.cut):
-            w_.toggled.connect(self._render)
+        for w in (self.dither, self.lines, self.cut, self.alone):
+            w.toggled.connect(self._render)
+        self.width.valueChanged.connect(lambda v: self._resize(v, self.width))
+        self.height.valueChanged.connect(lambda v: self._resize(v / self.ratio, self.height))
+        wide.clicked.connect(lambda: self._resize(shape.width_cm, middle=True))
+        whole.clicked.connect(lambda: self._resize(min(shape.width_cm, shape.body_cm / self.ratio), middle=True, fit=True))
+        # A large photo takes a moment to redraw, so typing does not wait for it.
+        self.later = QTimer(self, singleShot=True, interval=80)
+        self.later.timeout.connect(self._render)
+        self._resize(layer.w)
         self._render()
+
+    def _resize(self, w, typed=None, middle=False, fit=False):
+        """Make the image w cm wide, in its own proportions. A new image goes to the middle of the
+        panel and stays off the welt; one that is on the panel keeps its own middle."""
+        l, s = self.layer, self.shape
+        x, y = l.x + l.w / 2, l.y + l.h / 2
+        left, right = -s.x0 * s.gauge.stitch_w, (s.cols - s.x0) * s.gauge.stitch_w
+        if w != l.w or middle or self.new:
+            l.w, l.h = w, w * self.ratio
+            l.x, l.y = x - l.w / 2, y - l.h / 2
+            if middle or self.new:
+                l.x = (left + right - l.w) / 2
+            if fit or self.new:
+                l.y = max(0.0, (s.body_cm - l.h) / 2)
+        for box, v in ((self.width, l.w), (self.height, l.h)):
+            if box is not typed:
+                box.show_value(v)
+        cols, rows = self._stitches()
+        text = f"{cols} stitches × {rows} rows"
+        if l.x < left - 0.05 or l.x + l.w > right + 0.05 or l.y + l.h > s.body_cm + 0.05:
+            cm = [self.locale().toString(v, "f", 1) for v in (s.width_cm, s.body_cm)]
+            text += f"<br>Sticks out of the {s.title.lower()} ({cm[0]} × {cm[1]} cm). What is outside is not knitted."
+        if l.y < -0.05:
+            text += "<br>It runs over the welt."
+        self.size_note.setText(text)
+        self.later.start()
+
+    def _stitches(self) -> list[int]:
+        """Size in stitches and rows, rounded as on the chart."""
+        g = self.shape.gauge
+        return [max(1, int(v + 0.5)) for v in (self.layer.w / g.stitch_w, self.layer.h / g.row_h)]
 
     def _fill(self, checked):
         self.list.blockSignals(True)
@@ -152,31 +219,39 @@ class ImageDialog(QDialog):
     def _suggest(self):
         del self.colours[self.first_new:]
         nid = max((c.id for c in self.colours), default=-1) + 1
-        yarn = self.design.yarns[0].id if self.design.yarns else ""
-        new = [Colour(nid + k, f"Image {h}", h, yarn) for k, h in enumerate(suggest_colours(self.data, self.count.value()))]
+        new = [Colour(nid + k, f"Image {h}", h, self.yarn) for k, h in enumerate(suggest_colours(self.data, self.count.value()))]
         self.colours += new
         self._fill({c.id for c in new})
         self._render()
 
     def _render(self, *_):
+        self.later.stop()
         ids = self.chosen()
         self.box.button(QDialogButtonBox.Ok).setEnabled(bool(ids))
         if not ids:
             self.preview.clear()
             return
-        w, h = self.cells
-        q = quantise(self.data, w, h, [c for c in self.colours if c.id in ids], self.dither.isChecked(),
-                     self.lines.isChecked(), self.cut.isChecked())
-        hexes = {c.id: QColor(c.hex).rgba() for c in self.colours}
-        img = QImage(w, h, QImage.Format_ARGB32)
-        for r in range(h):
-            for c in range(w):
-                img.setPixel(c, h - 1 - r, hexes.get(int(q[r, c]), 0))
-        k = min(360 / (w * self.aspect), 360 / h)
-        self.preview.setPixmap(QPixmap.fromImage(img).scaled(
-            max(1, int(w * self.aspect * k)), max(1, int(h * k)), Qt.IgnoreAspectRatio, Qt.FastTransformation))
+        self.apply(self.layer)
+        l, s = self.layer, self.shape
+        if self.alone.isChecked():
+            w, h = (min(v, MAX_IMAGE_CELLS) for v in self._stitches())
+            cells = quantise(self.data, w, h, [c for c in self.colours if c.id in ids], l.dither, l.keep_lines,
+                             l.cut_background)
+            if l.flip:
+                cells = cells[:, ::-1]
+            size = l.w, l.h
+        else:
+            seen = dataclasses.replace(l, visible=True)     # also when its layer is hidden
+            layers = [seen if a.id == l.id else a for a in self.panel.layers] + [seen] * self.new
+            cells = rasterise(dataclasses.replace(self.panel, layers=layers), s, self.sketch)
+            size = s.width_cm, s.height_cm
+        k = min(self.PREVIEW[0] / size[0], self.PREVIEW[1] / size[1])
+        self.preview.setPixmap(QPixmap.fromImage(cells_image(cells, self.colours)).scaled(
+            max(1, round(size[0] * k)), max(1, round(size[1] * k)), Qt.IgnoreAspectRatio, Qt.FastTransformation))
 
     def apply(self, layer: ImageLayer):
+        l = self.layer
+        layer.x, layer.y, layer.w, layer.h = l.x, l.y, l.w, l.h
         layer.colours, layer.dither = self.chosen(), self.dither.isChecked()
         layer.keep_lines, layer.cut_background = self.lines.isChecked(), self.cut.isChecked()
 

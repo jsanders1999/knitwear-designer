@@ -13,7 +13,7 @@ class UiState(QObject):
         super().__init__()
         self.panel = "front"
         self.layer_id: str | None = None
-        self.selection: tuple | None = None     # see tools.Select
+        self.selection: list[tuple] = []    # see tools.Select
         self.colour = 1
         self.fill = True            # closed shapes are filled with the current colour
         self.outline = NONE         # outline colour of closed shapes

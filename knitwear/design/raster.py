@@ -360,6 +360,10 @@ def hit_test(layer: VectorLayer, shape: PanelShape, x: float, y: float, tol_cm: 
         p = _points(s)
         if not len(p):
             continue
+        # Quick way out for the many shapes that are nowhere near; one stitch extra for rounding.
+        far = s.thickness_cm / 2 + tol_cm + shape.gauge.stitch_w + shape.gauge.row_h
+        if (at < p.min(axis=0) - far).any() or (at > p.max(axis=0) + far).any():
+            continue
         a, b = _path(s, p, shape)
         d = b - a
         length2 = (d ** 2).sum(axis=1)

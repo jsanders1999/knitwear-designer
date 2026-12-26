@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 from PySide6.QtCore import QEvent, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QSpinBox, QWidget
 
 from ..design.model import NONE
@@ -18,6 +19,16 @@ def colour_icon(hex_: str, size: int = 16) -> QIcon:
     p.drawRect(0, 0, size - 1, size - 1)
     p.end()
     return QIcon(pm)
+
+
+def cells_image(cells: np.ndarray, colours) -> QImage:
+    """One pixel per stitch, row 0 at the bottom; transparent where there is no colour."""
+    ids = {c.id: QColor(c.hex) for c in colours}
+    lut = np.zeros((max(ids, default=0) + 2, 4), np.uint8)
+    for i, q in ids.items():
+        lut[i + 1] = (q.red(), q.green(), q.blue(), 255)
+    a = np.ascontiguousarray(lut[np.clip(cells + 1, 0, len(lut) - 1)][::-1])
+    return QImage(a.data, a.shape[1], a.shape[0], 4 * a.shape[1], QImage.Format_RGBA8888).copy()
 
 
 class ColourCombo(QComboBox):
@@ -84,6 +95,17 @@ class DSpin(_NoWheel, QDoubleSpinBox):
         self.setKeyboardTracking(False)
 
     show_value = Spin.show_value
+
+    # A decimal point and a decimal comma both work, whatever the language of the computer.
+    def _local(self, text):
+        d = self.locale().decimalPoint()
+        return text.replace(".", d).replace(",", d)
+
+    def validate(self, text, pos):
+        return super().validate(self._local(text), pos)
+
+    def valueFromText(self, text):
+        return super().valueFromText(self._local(text))
 
 
 class MotifEditor(QWidget):

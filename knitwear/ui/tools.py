@@ -1,6 +1,7 @@
 """Drawing tools. Coordinates arrive in cm; a tool edits the design and commits once per action."""
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -8,7 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPen
 
 from ..design.fairisle import background, fill_motif
-from ..design.model import (NONE, FairIsleLayer, ImageLayer, Shape, StitchLayer, VectorLayer)
+from ..design.model import (NONE, FairIsleLayer, ImageLayer, Shape, StitchLayer, VectorLayer, new_id)
 from ..design.raster import flood_region, hit_test, layer_cells
 from ..design.transform import translate_shape
 from .canvas import ACCENT
@@ -43,6 +44,7 @@ class Tool:
     key_hint = ""
     help = ""
     cursor = Qt.CrossCursor
+    hover = None        # what is under the mouse; cleared when the mouse leaves the chart
 
     def __init__(self, canvas):
         self.canvas = canvas
@@ -245,7 +247,7 @@ class ShapeTool(Tool):
                 return
             if self.kind == "freehand":
                 self.current.points = simplify(self.current.points, self.shape.gauge.row_h / 5)
-            self.state.selection = (self.layer.id, len(self.layer.shapes) - 1)
+            self.state.selection = [(self.layer.id, len(self.layer.shapes) - 1)]
             self.current = None
             self.doc.commit(self.label)
 
@@ -473,23 +475,64 @@ class Picker(Tool):
 class Select(Tool):
     name, label, key_hint = "select", "Select", "V"
     cursor = Qt.ArrowCursor
-    help = "Move or reshape shapes and images. Arrows nudge by one stitch, Delete removes, Ctrl+D duplicates."
+    help = ("Click a shape or image, or drag a box around several. Shift adds or removes. Drag to move, corners "
+            "reshape, arrows nudge by one stitch, Delete removes, Ctrl+D duplicates.")
 
     def __init__(self, canvas):
         super().__init__(canvas)
         self.drag = None
+        self.moved = False
 
-    # The selection is (layer id, shape index), or (layer id, None) for an image layer.
-    def selected(self):
-        sel = self.state.selection
-        if not sel:
-            return None, None
-        l = self.doc.layer(self.state.panel, sel[0])
-        if isinstance(l, ImageLayer) and sel[1] is None:
+    # The selection is a list of (layer id, shape index), or (layer id, None) for an image layer.
+    def item(self, key):
+        """(layer, shape or image) of a selection entry, or None if it is gone. An image is its own layer."""
+        l = self.doc.layer(self.state.panel, key[0]) if key else None
+        if isinstance(l, ImageLayer) and key[1] is None:
             return l, l
-        if isinstance(l, VectorLayer) and sel[1] is not None and sel[1] < len(l.shapes):
-            return l, l.shapes[sel[1]]
-        return None, None
+        if isinstance(l, VectorLayer) and key[1] is not None and key[1] < len(l.shapes):
+            return l, l.shapes[key[1]]
+        return None
+
+    def items(self) -> list[tuple]:
+        return [i for i in map(self.item, self.state.selection) if i]
+
+    def selected(self):
+        """The layer and the shape or image, if exactly one is selected."""
+        items = self.items()
+        return items[0] if len(items) == 1 else (None, None)
+
+    def choose(self, keys):
+        if keys != self.state.selection:
+            self.state.selection = keys
+            self.canvas.selectionChanged.emit()
+
+    def hit(self, x, y):
+        """Selection entry of the topmost shape or image at a point."""
+        for l in reversed(self.panel.layers):
+            if not l.visible:
+                continue
+            if isinstance(l, VectorLayer):
+                k = hit_test(l, self.shape, x, y, 5 / self.canvas.scale)
+                if k is not None:
+                    return l.id, k
+            elif isinstance(l, ImageLayer) and l.x <= x <= l.x + l.w and l.y <= y <= l.y + l.h:
+                return l.id, None
+        return None
+
+    def inside(self, x0, y0, x1, y1) -> list[tuple]:
+        """Everything that lies completely inside a box."""
+        x0, x1, y0, y1 = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+
+        def fits(o):
+            a, b, c, d = self.box(o)
+            return x0 <= a and y0 <= b and c <= x1 and d <= y1
+        out = []
+        for l in self.panel.layers:
+            if l.visible and isinstance(l, VectorLayer):
+                out += [(l.id, k) for k, s in enumerate(l.shapes) if s.points and fits(s)]
+            elif l.visible and isinstance(l, ImageLayer) and fits(l):
+                out.append((l.id, None))
+        return out
 
     def handles(self, o) -> list[tuple[float, float]]:
         if isinstance(o, Shape) and o.kind in ("line", "polygon"):
@@ -507,34 +550,25 @@ class Select(Tool):
     def press(self, x, y, e):
         if e.button() != Qt.LeftButton:
             return
+        self.hover, self.moved = None, False
         _, o = self.selected()
         pos = self.canvas.to_widget(x, y)
         if o is not None:
             for k, h in enumerate(self.handles(o)):
                 if (self.canvas.to_widget(*h) - pos).manhattanLength() <= 10:
-                    self.drag = ("handle", k, x, y, self._copy(o))
-                    self.moved = False
+                    self.drag = ("handle", k, x, y, [self._copy(o)])
                     return
-        self.state.selection = None
-        tol = 5 / self.canvas.scale
-        for l in reversed(self.panel.layers):
-            if not l.visible:
-                continue
-            if isinstance(l, VectorLayer):
-                k = hit_test(l, self.shape, x, y, tol)
-                if k is not None:
-                    self.state.selection = (l.id, k)
-                    break
-            elif isinstance(l, ImageLayer) and l.x <= x <= l.x + l.w and l.y <= y <= l.y + l.h:
-                self.state.selection = (l.id, None)
-                break
-        _, o = self.selected()
-        if o is not None:
-            self.drag = ("move", 0, x, y, self._copy(o))
-            self.moved = False
-            self.state.layer_id = self.state.selection[0]
-            self.canvas.layerActivated.emit(self.state.layer_id)
-        self.canvas.selectionChanged.emit()
+        key, shift = self.hit(x, y), bool(e.modifiers() & Qt.ShiftModifier)
+        if key is None or shift:
+            if not shift:
+                self.choose([])
+            self.end = (x, y)
+            self.drag = ("box", key, x, y, [i for i in self.state.selection if self.item(i)])
+            return
+        if key not in self.state.selection:
+            self.choose([key])
+        self.activate(self.item(key)[0])
+        self.drag = ("move", key, x, y, [self._copy(o) for _, o in self.items()])
 
     @staticmethod
     def _copy(o):
@@ -542,27 +576,34 @@ class Select(Tool):
 
     def move(self, x, y, e):
         if not self.drag:
+            self.hover = self.hit(x, y)
             return
         mode, k, x0, y0, orig = self.drag
-        _, o = self.selected()
-        if o is None:
-            self.drag = None
-            return
         dx, dy = x - x0, y - y0
         if not self.moved and math.hypot(dx, dy) * self.canvas.scale < 3:
             return
+        if mode == "box":
+            self.moved, self.end = True, (x, y)
+            self.choose(orig + [i for i in self.inside(x0, y0, x, y) if i not in orig])
+            return
+        items = self.items()
+        if len(items) != len(orig):         # the design was replaced underneath
+            self.drag = None
+            return
         self.moved = True
-        image = isinstance(o, ImageLayer)
         if mode == "move":
-            if image:
-                o.x, o.y = orig[0] + dx, orig[1] + dy
-            else:
-                o.points = [(a + dx, b + dy) for a, b in orig]
-        elif not image and o.kind in ("line", "polygon"):
-            o.points = list(orig)
-            o.points[k] = (orig[k][0] + dx, orig[k][1] + dy)
+            for (_, o), was in zip(items, orig):
+                if isinstance(o, ImageLayer):
+                    o.x, o.y = was[0] + dx, was[1] + dy
+                else:
+                    o.points = [(a + dx, b + dy) for a, b in was]
         else:
-            self._resize(o, k, orig, dx, dy, bool(e.modifiers() & Qt.ShiftModifier))
+            o, was = items[0][1], orig[0]
+            if isinstance(o, Shape) and o.kind in ("line", "polygon"):
+                o.points = list(was)
+                o.points[k] = (was[k][0] + dx, was[k][1] + dy)
+            else:
+                self._resize(o, k, was, dx, dy, bool(e.modifiers() & Qt.ShiftModifier))
         self.doc.touch(self.state.panel)
 
     def _resize(self, o, k, orig, dx, dy, shift):
@@ -592,17 +633,55 @@ class Select(Tool):
             o.points = [(ax + (a - ax) * fx, ay + (b - ay) * fy) for a, b in orig]
 
     def release(self, x, y, e):
-        if self.drag:
-            mode, self.drag = self.drag[0], None
+        if not self.drag:
+            return
+        (mode, key, x0, y0, before), self.drag = self.drag, None
+        if mode == "handle" and not self.moved:     # a click, not a pull: it means the shape there
+            key = self.hit(x0, y0)
+            if key and e and e.modifiers() & Qt.ShiftModifier:
+                self._toggle(key)
+            elif key:
+                self.choose([key])
+                self.activate(self.item(key)[0])
+        elif mode == "box":
             if self.moved:
-                self.doc.commit("Move" if mode == "move" else "Reshape")
+                self._boxed(before)
+            elif key:                       # Shift and a click
+                self._toggle(key)
+        elif self.moved:
+            self.doc.commit("Move" if mode == "move" else "Reshape")
+        elif mode == "move":                # a click on one of several
+            self.choose([key])
+
+    def _toggle(self, key):
+        now = [i for i in self.state.selection if self.item(i)]
+        self.choose([i for i in now if i != key] if key in now else now + [key])
+        self.activate(self.item(key)[0])
+
+    def _boxed(self, before):
+        items = self.items()
+        if items:
+            self.activate(items[-1][0])
+        if self.state.selection == before:
+            self.canvas.message.emit("The box selects shapes and images that lie completely inside it. "
+                                     "Stitches and fair isle are changed with the Stitches and Erase tools.")
 
     def finish(self):
-        self.release(0, 0, None)
+        self.hover = None
+        if self.moved:
+            self.release(0, 0, None)
+        self.drag = None
 
     def key(self, e):
-        l, o = self.selected()
-        if o is None:
+        if e.key() == Qt.Key_Escape and self.drag:
+            (mode, *_, before), self.drag = self.drag, None
+            if mode == "box":
+                self.choose(before)
+            else:
+                self.doc.rollback()
+            return True
+        items = self.items()
+        if not items:
             return False
         g = self.shape.gauge
         step = 10 if e.modifiers() & Qt.ShiftModifier else 1
@@ -611,67 +690,87 @@ class Select(Tool):
                  Qt.Key_Up: (0, g.row_h), Qt.Key_Down: (0, -g.row_h)}
         if e.key() in moves:
             dx, dy = (v * step for v in moves[e.key()])
-            if o is l:
-                o.x += dx
-                o.y += dy
-            else:
-                o.points = translate_shape(o, dx, dy).points
+            for l, o in items:
+                if o is l:
+                    o.x += dx
+                    o.y += dy
+                else:
+                    o.points = translate_shape(o, dx, dy).points
             self.doc.commit("Nudge", key=f"nudge{self.state.selection}")
             return True
         if e.key() == Qt.Key_Escape:
-            if self.drag:
-                self.drag = None
-                self.doc.rollback()
-            self.state.selection = None
-            self.canvas.selectionChanged.emit()
+            self.choose([])
             return True
         return False
 
     def delete(self):
-        l, o = self.selected()
-        if o is None:
+        items = self.items()
+        if not items:
             return
-        self.drag = None
-        if o is l:
-            self.panel.layers.remove(l)
-        else:
-            del l.shapes[self.state.selection[1]]
-        self.state.selection = None
+        self.drag = self.hover = None
+        gone = {id(o) for _, o in items}
+        self.panel.layers[:] = [l for l in self.panel.layers if id(l) not in gone]
+        for l, o in items:
+            if o is not l:
+                l.shapes[:] = [s for s in l.shapes if id(s) not in gone]
+        self.state.selection = []
         self.doc.commit("Delete")
 
     def duplicate(self):
-        l, o = self.selected()
-        if o is None or o is l:
+        # In drawing order, so that the copies overlap in the same way.
+        place = {l.id: n for n, l in enumerate(self.panel.layers)}
+        self.state.selection = sorted((i for i in self.state.selection if self.item(i)),
+                                      key=lambda i: (place[i[0]], i[1] or 0))
+        items = self.items()
+        if not items:
             return
-        g = self.shape.gauge
-        l.shapes.append(translate_shape(o, 4 * g.stitch_w, 4 * g.row_h))
-        self.state.selection = (l.id, len(l.shapes) - 1)
+        g, keys = self.shape.gauge, []
+        for l, o in items:
+            if o is l:
+                new = dataclasses.replace(l, id=new_id(), colours=list(l.colours),
+                                          x=l.x + 4 * g.stitch_w, y=l.y + 4 * g.row_h)
+                self.panel.layers.insert(next(i for i, a in enumerate(self.panel.layers) if a is l) + 1, new)
+                keys.append((new.id, None))
+            else:
+                l.shapes.append(translate_shape(o, 4 * g.stitch_w, 4 * g.row_h))
+                keys.append((l.id, len(l.shapes) - 1))
+        self.state.selection, self.state.layer_id = keys, keys[-1][0]
         self.doc.commit("Duplicate")
 
     def restack(self, up: bool):
         l, o = self.selected()
         if o is None or o is l:
             return
-        k = self.state.selection[1]
+        k = next(i for i, s in enumerate(l.shapes) if s is o)
         n = k + (1 if up else -1)
         if 0 <= n < len(l.shapes):
             l.shapes[k], l.shapes[n] = l.shapes[n], l.shapes[k]
-            self.state.selection = (l.id, n)
+            self.state.selection = [(l.id, n)]
             self.doc.commit("Change order")
 
     def paint(self, p):
-        _, o = self.selected()
-        if o is None:
-            return
-        x0, y0, x1, y1 = self.box(o)
+        def frame(x0, y0, x1, y1):
+            p.drawRect(QRectF(self.canvas.to_widget(x0, y0), self.canvas.to_widget(x1, y1)).normalized())
         p.setBrush(Qt.NoBrush)
+        under = self.item(self.hover) if self.hover not in self.state.selection else None
+        if under:
+            p.setPen(QPen(ACCENT, 1, Qt.DotLine))
+            frame(*self.box(under[1]))
         p.setPen(QPen(ACCENT, 1, Qt.DashLine))
-        p.drawRect(QRectF(self.canvas.to_widget(x0, y0), self.canvas.to_widget(x1, y1)).normalized())
-        p.setPen(QPen(ACCENT, 1.5))
-        p.setBrush(QColor("white"))
-        for h in self.handles(o):
-            q = self.canvas.to_widget(*h)
-            p.drawRect(QRectF(q - QPointF(4, 4), q + QPointF(4, 4)))
+        items = self.items()
+        for _, o in items:
+            frame(*self.box(o))
+        if self.drag and self.drag[0] == "box":
+            if self.moved:
+                p.setPen(QPen(ACCENT, 1))
+                p.setBrush(QColor(ACCENT.red(), ACCENT.green(), ACCENT.blue(), 36))
+                frame(*self.drag[2:4], *self.end)
+        elif len(items) == 1:
+            p.setPen(QPen(ACCENT, 1.5))
+            p.setBrush(QColor("white"))
+            for h in self.handles(items[0][1]):
+                q = self.canvas.to_widget(*h)
+                p.drawRect(QRectF(q - QPointF(4, 4), q + QPointF(4, 4)))
 
 
 ALL_TOOLS = (Select, Pencil, Eraser, Line, Polyline, Freehand, Rect, Ellipse, Polygon, Fill, Picker)

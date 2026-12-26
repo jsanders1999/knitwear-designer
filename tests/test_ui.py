@@ -4,6 +4,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import io
+import sys
+import traceback
 
 import numpy as np
 import pytest
@@ -25,7 +27,10 @@ def app(tmp_path_factory):
 
 
 @pytest.fixture
-def win(app):
+def win(app, monkeypatch, capfd):
+    """The main window. Errors in event handlers do not stop Qt, so they are collected and fail the test."""
+    errors = []
+    monkeypatch.setattr(sys, "excepthook", lambda *e: errors.append("".join(traceback.format_exception(*e))))
     w = mainwindow.MainWindow()
     w.resize(1400, 900)
     w.show()
@@ -35,6 +40,9 @@ def win(app):
     w.doc.undo.setClean()
     w.close()
     w.deleteLater()
+    printed = capfd.readouterr().err
+    assert not errors, errors[0]
+    assert "Traceback" not in printed and "Error calling" not in printed, printed
 
 
 def at(win, x, y) -> QPoint:
@@ -483,7 +491,7 @@ def test_image_shrinks_when_a_corner_is_pulled_sideways(win):
     win.doc.commit("Image")
     l = win.canvas.panel.layers[0]
     win.use_tool("select")
-    win.state.selection = (l.id, None)
+    win.state.selection = [(l.id, None)]
     drag(win, (10, 30), (4, 30))
     assert l.w == pytest.approx(l.h) and 15 < l.w < 18 and (l.x, l.y) == (-10, 10)
 
@@ -499,7 +507,7 @@ def test_flat_shape_does_not_explode(win):
     s.kind = "freehand"
     win.doc.commit("Flat")
     win.use_tool("select")
-    win.state.selection = (win.canvas.panel.layers[0].id, 0)
+    win.state.selection = [(win.canvas.panel.layers[0].id, 0)]
     for mod in (Qt.NoModifier, Qt.ShiftModifier):
         x = max(x for x, _ in s.points)
         drag(win, (x, y), (x + 3, y + 2), mod=mod)
@@ -562,3 +570,433 @@ def test_rectangle_includes_the_stitches_under_the_pointer(win, a, b):
         assert (cols.min(), cols.max()) == (min(a[1], b[1]), max(a[1], b[1]))
         win._undo(win.doc.undo.undo)
         win.canvas.fit()
+
+
+# ---- selecting several things with a box -----------------------------------------------------
+
+def three_shapes(win):
+    """A rectangle and a line in one layer, and an image in another."""
+    from knitwear.design.model import Shape
+    v = VectorLayer(shapes=[Shape("rect", [(-20, 10), (-15, 15)], NONE, 1), Shape("line", [(-10, 10), (-5, 15)], 2)])
+    i = ImageLayer(image_key="k", x=0, y=10, w=5, h=5, colours=[1])
+    win.canvas.panel.layers += [v, i]
+    win.doc.commit("Start")
+    win.use_tool("select")
+    return v, i
+
+
+def colour_near(win, x, y):
+    img = win.canvas.grab().toImage()
+    q, k = win.canvas.to_widget(x, y), img.devicePixelRatio()
+    return img.pixelColor(int(q.x() * k), int(q.y() * k))
+
+
+def test_box_is_drawn_and_selects_while_dragging(win):
+    v, i = three_shapes(win)
+    c = win.canvas
+    plain = colour_near(win, -12.4, 12.3)
+    QTest.mousePress(c, Qt.LeftButton, Qt.NoModifier, at(win, -22, 8))
+    QTest.mouseMove(c, at(win, -12, 17))
+    assert win.state.selection == [(v.id, 0)]
+    shown = colour_near(win, -12.4, 12.3)
+    assert shown != plain and shown.red() - shown.green() > plain.red() - plain.green()
+    QTest.mouseMove(c, at(win, 6, 17))
+    assert win.state.selection == [(v.id, 0), (v.id, 1), (i.id, None)]
+    QTest.mouseMove(c, at(win, -3, 17))
+    assert win.state.selection == [(v.id, 0), (v.id, 1)]
+    QTest.mouseRelease(c, Qt.LeftButton, Qt.NoModifier, at(win, -3, 17))
+    assert win.state.selection == [(v.id, 0), (v.id, 1)] and colour_near(win, -12.4, 12.3) == plain
+    assert win.doc.undo.count() == 1 and win.state.layer_id == v.id
+
+
+def test_a_box_in_any_direction_and_from_the_purl_side(win):
+    v, i = three_shapes(win)
+    for flip in (False, True):
+        win.canvas.set_flip(flip)
+        for a, b in (((-22, 8), (6, 17)), ((6, 17), (-22, 8)), ((6, 8), (-22, 17))):
+            win.state.selection = []
+            drag(win, a, b)
+            assert len(win.state.selection) == 3
+
+
+def test_a_group_is_moved_nudged_recoloured_duplicated_and_deleted(win):
+    three_shapes(win)
+    drag(win, (-22, 8), (6, 17))
+
+    def where():
+        v, i = win.canvas.panel.layers[:2]
+        return [*v.shapes[0].points, *v.shapes[1].points, (i.x, i.y)]
+    a = where()
+    drag(win, (-18, 12), (-18, 22))
+    assert all(q[1] - p[1] == pytest.approx(10, abs=0.2) and abs(q[0] - p[0]) < 0.01 for p, q in zip(a, where()))
+    assert len(win.state.selection) == 3 and win.doc.undo.undoText() == "Move"
+    win._undo(win.doc.undo.undo)
+    assert where() == a and len(win.state.selection) == 3
+    QTest.keyClick(win.canvas, Qt.Key_Right)
+    assert all(q[0] > p[0] for p, q in zip(a, where()))
+    win._undo(win.doc.undo.undo)
+    win.state.set_colour(3)
+    win.options.recolour.click()
+    s = win.canvas.panel.layers[0].shapes
+    assert s[0].fill == 3 and s[1].stroke == 3
+    assert not win.options.up.isEnabled()
+    win.tools["select"].duplicate()
+    ls = win.canvas.panel.layers
+    assert len(ls[0].shapes) == 4 and len(ls) == 3 and ls[1].id != ls[2].id
+    assert win.state.selection == [(ls[0].id, 2), (ls[0].id, 3), (ls[2].id, None)]
+    win.tools["select"].delete()
+    assert len(win.canvas.panel.layers[0].shapes) == 2 and len(win.canvas.panel.layers) == 2
+    win._undo(win.doc.undo.undo)
+    assert len(win.canvas.panel.layers[0].shapes) == 4 and len(win.canvas.panel.layers) == 3
+
+
+def test_shift_adds_and_removes(win):
+    v, i = three_shapes(win)
+    click = lambda x, y, m=Qt.NoModifier: QTest.mouseClick(win.canvas, Qt.LeftButton, m, at(win, x, y))
+    click(-18, 12)
+    click(2, 12, Qt.ShiftModifier)
+    assert win.state.selection == [(v.id, 0), (i.id, None)]
+    click(-18, 12, Qt.ShiftModifier)
+    assert win.state.selection == [(i.id, None)]
+    drag(win, (-22, 8), (-3, 17), mod=Qt.ShiftModifier)
+    assert len(win.state.selection) == 3
+    click(-18, 12)                                  # one of several: only that one stays
+    assert win.state.selection == [(v.id, 0)]
+    click(-25, 30)
+    assert win.state.selection == [] and win.doc.undo.count() == 1
+
+
+def test_shift_drag_starts_a_box_on_top_of_an_image(win):
+    v, i = three_shapes(win)
+    i.x, i.y, i.w, i.h = -26, 0, 52, 50
+    win.canvas.panel.layers.reverse()
+    win.doc.commit("Large image underneath")
+    drag(win, (-22, 8), (-3, 17), mod=Qt.ShiftModifier)
+    assert win.state.selection == [(v.id, 0), (v.id, 1)]
+    assert (win.canvas.panel.layers[0].x, win.doc.undo.count()) == (-26, 2)
+
+
+def test_escape_and_undo_during_a_box(win):
+    v, _ = three_shapes(win)
+    QTest.mouseClick(win.canvas, Qt.LeftButton, Qt.NoModifier, at(win, -18, 12))
+    QTest.mousePress(win.canvas, Qt.LeftButton, Qt.ShiftModifier, at(win, -11, 8))
+    QTest.mouseMove(win.canvas, at(win, 6, 17))
+    assert win.tools["select"].drag
+    QTest.keyClick(win.canvas, Qt.Key_Escape)
+    assert win.state.selection == [(v.id, 0)] and win.tools["select"].drag is None
+    QTest.mouseRelease(win.canvas, Qt.LeftButton, Qt.NoModifier, at(win, 6, 17))
+    QTest.mousePress(win.canvas, Qt.LeftButton, Qt.NoModifier, at(win, -22, 8))
+    QTest.mouseMove(win.canvas, at(win, 6, 17))
+    win._undo(win.doc.undo.undo)
+    QTest.mouseMove(win.canvas, at(win, 8, 18))
+    QTest.mouseRelease(win.canvas, Qt.LeftButton, Qt.NoModifier, at(win, 8, 18))
+    win.canvas.grab()
+    assert not win.canvas.panel.layers and win.tools["select"].items() == []
+
+
+def test_an_empty_box_explains_itself(win):
+    win.use_tool("pencil")
+    QTest.mouseClick(win.canvas, Qt.LeftButton, Qt.NoModifier, at(win, 0, 10))
+    win.use_tool("select")
+    said = []
+    win.canvas.message.connect(said.append)
+    drag(win, (-3, 7), (3, 13))
+    assert len(said) == 1 and "completely inside" in said[0]
+
+
+def test_outline_of_what_a_click_would_select(win, app):
+    v, i = three_shapes(win)
+    QTest.mouseMove(win.canvas, at(win, 2, 12))
+    assert win.tools["select"].hover == (i.id, None)
+    from PySide6.QtCore import QEvent
+    app.sendEvent(win.canvas, QEvent(QEvent.Leave))
+    assert win.tools["select"].hover is None
+
+
+# ---- size of an imported image ---------------------------------------------------------------
+
+def picture(w, h):
+    im = Image.new("RGB", (w, h), "#efe6d2")
+    im.paste("#24375c", (0, 0, w // 2, h))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue(), w, h, "picture"
+
+
+@pytest.mark.parametrize("garment,panel", [("jumper", "front"), ("jumper", "left_sleeve"), ("cardigan", "left_front")])
+def test_image_starts_as_wide_as_the_panel(win, monkeypatch, garment, panel):
+    win.garment.garment.setCurrentIndex(["jumper", "cardigan"].index(garment))
+    win.garment.apply()
+    win.state.panel = panel
+    win.refresh()
+    seen = []
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: seen.append(
+        (d.width.value(), d.height.value(), d.size_note.text())) or QDialog.Accepted)
+    win.place_image(*picture(60, 40))
+    s, l = win.canvas.shape, win.canvas.panel.layers[-1]
+    assert l.w == pytest.approx(s.width_cm) and l.h == pytest.approx(s.width_cm * 2 / 3)
+    assert seen[0][0] == pytest.approx(s.width_cm, abs=.06) and f"{s.cols} stitches" in seen[0][2]
+    from knitwear.design.raster import layer_cells
+    r, c = np.nonzero(layer_cells(l, s, win.doc.design) != NONE)
+    assert (c.min(), c.max()) == (0, s.cols - 1)
+
+
+def test_image_size_is_chosen_while_importing(win, monkeypatch):
+    def use(d):
+        d.width.setValue(20)
+        assert d.height.value() == 10 and "62 stitches × 44 rows" in d.size_note.text()
+        d.height.setValue(15)
+        assert d.width.value() == 30 and d.layer.w == pytest.approx(30)
+        return QDialog.Accepted
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", use)
+    win.place_image(*picture(80, 40))
+    l, s = win.canvas.panel.layers[0], win.canvas.shape
+    assert (l.w, l.h) == (pytest.approx(30), pytest.approx(15))
+    assert l.x + l.w / 2 == pytest.approx((s.cols / 2 - s.x0) * s.gauge.stitch_w)
+    assert l.y + l.h / 2 == pytest.approx(s.body_cm / 2)
+
+
+def test_tall_image_warns_and_can_be_fitted(win, monkeypatch):
+    s, notes = win.canvas.shape, []
+
+    def use(d):
+        notes.append(d.size_note.text())
+        next(b for b in d.findChildren(docks.QPushButton) if b.text() == "Fit inside the front").click()
+        notes.append(d.size_note.text())
+        return QDialog.Accepted
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", use)
+    win.place_image(*picture(40, 90))
+    l = win.canvas.panel.layers[0]
+    assert "Sticks out of the front" in notes[0] and "Sticks" not in notes[1]
+    assert l.h == pytest.approx(s.body_cm) and l.y == pytest.approx(0) and l.w < s.width_cm
+
+
+def test_the_preview_is_what_the_chart_shows(win, monkeypatch):
+    from knitwear.ui.widgets import cells_image
+    add_diamonds(win)
+    seen = []
+
+    def use(d):
+        d.width.setValue(33.3)
+        for _ in range(100):                # the preview follows a moment later
+            QTest.qWait(30)
+            if not d.later.isActive():
+                break
+        seen.append(d.preview.pixmap().toImage())
+        d.alone.setChecked(True)
+        assert d.preview.pixmap().width() == d.PREVIEW[0]
+        return QDialog.Accepted
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", use)
+    win.place_image(*picture(60, 40))
+    win.edit_image(win.canvas.panel.layers[-1])         # nothing typed but the same width
+    chart = cells_image(win.doc.raster("front"), win.doc.design.colours)
+    for img in seen:
+        for r in range(4, chart.height(), 17):
+            for c in range(3, chart.width(), 13):
+                q = img.pixelColor(int((c + .5) * img.width() / chart.width()), int((r + .5) * img.height() / chart.height()))
+                assert q.rgba() == chart.pixelColor(c, r).rgba() or q.alpha() == chart.pixelColor(c, r).alpha() == 0
+
+
+def test_editing_an_image_keeps_place_and_stretch(win, monkeypatch):
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: QDialog.Accepted)
+    win.place_image(*picture(60, 40))
+    l = win.canvas.panel.layers[0]
+    l.x, l.y, l.w, l.h = -7.123, 3.21, 12.3456, 30.0
+    win.doc.commit("Stretched")
+    n = win.doc.undo.count()
+    win.edit_image(l)
+    assert (l.x, l.y, l.w, l.h) == (-7.123, 3.21, 12.3456, 30.0) and win.doc.undo.count() == n
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: d.height.setValue(15) or QDialog.Accepted)
+    win.edit_image(l)
+    assert l.w == pytest.approx(12.3456 / 2) and l.x + l.w / 2 == pytest.approx(-7.123 + 12.3456 / 2)
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: d.height.setValue(5) or QDialog.Rejected)
+    win.edit_image(l)
+    assert l.h == pytest.approx(15)
+
+
+# ---- pop-up windows --------------------------------------------------------------------------
+
+def press_in_popup(what):
+    from PySide6.QtCore import QTimer
+
+    def go():
+        d = QApplication.activeModalWidget()
+        d.repaint()
+        limits.append((d.maximumWidth(), d.maximumHeight()))
+        what(d)
+    limits = []
+    QTimer.singleShot(50, go)
+    return limits
+
+
+def test_closing_asks_first(win, tmp_path):
+    from PySide6.QtWidgets import QMessageBox
+    win.use_tool("rect")
+    drag(win, (-5, 10), (5, 20))
+    n = press_in_popup(lambda d: d.button(QMessageBox.Cancel).click())
+    assert win.confirm_discard() is False and n == [(16777215, 16777215)]
+    press_in_popup(lambda d: d.button(QMessageBox.Discard).click())
+    assert win.confirm_discard() is True and not win.doc.undo.isClean()
+    win.doc.path = str(tmp_path / "a.knit")
+    press_in_popup(lambda d: d.button(QMessageBox.Save).click())
+    assert win.confirm_discard() is True and (tmp_path / "a.knit").exists()
+
+
+def test_other_popups(win):
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QMessageBox
+    from knitwear.ui import ask
+    press_in_popup(lambda d: (d.setTextValue("Purl"), d.accept()))
+    assert ask.choose(win, "t", "l", ["Right", "Purl"], 0) == 1
+    press_in_popup(lambda d: d.reject())
+    assert win._ask_side() is None
+    press_in_popup(lambda d: (d.setTextValue(" Sea "), d.accept()))
+    win.colours.rename()
+    assert win.doc.design.colour(win.state.colour).name == "Sea"
+    press_in_popup(lambda d: (d.setCurrentColor(QColor("#102030")), d.accept()))
+    win.colours.edit()
+    assert win.doc.design.colour(win.state.colour).hex == "#102030"
+    press_in_popup(lambda d: d.reject())
+    win.colours.add()
+    assert len(win.doc.design.colours) == 4
+    press_in_popup(lambda d: d.button(QMessageBox.Yes).click())
+    assert ask.confirm(win, "t", "Replace?") is True
+    win.state.set_colour(0)                         # in use, so it cannot be deleted
+    for job in (win.colours.remove, win.export_card, lambda: win._error("t", ValueError("x"))):
+        n = press_in_popup(lambda d: d.accept())
+        job()
+        assert n
+
+
+# ---- found in the second review --------------------------------------------------------------
+
+def test_drawn_shapes_are_selected_when_select_is_chosen(win):
+    for tool in ("rect", "line"):
+        win.use_tool(tool)
+        drag(win, (-10, 10), (-2, 18))
+        win.canvas.grab()
+    win.use_tool("select")
+    l = win.canvas.panel.layers[0]
+    assert win.state.selection == [(l.id, 1)]
+    win.canvas.grab()
+    a = list(l.shapes[0].points)
+    drag(win, (-9, 16), (-9, 26))
+    assert l.shapes[0].points != a and win.state.selection == [(l.id, 0)]
+    win.tools["select"].delete()
+    assert len(l.shapes) == 1
+
+
+def test_another_layer_can_be_picked_right_after_drawing(win):
+    add_diamonds(win)
+    win.use_tool("rect")
+    drag(win, (-10, 10), (-2, 18))
+    fair = next(r for r in range(2) if win.layers.list.item(r).text() == "Fair isle")
+    win.layers.list.setCurrentRow(fair)
+    assert isinstance(win.layers.layer(), FairIsleLayer) and win.state.selection == []
+
+
+def test_shift_click_near_a_corner(win):
+    from knitwear.design.model import Shape
+    v = VectorLayer(shapes=[Shape("rect", [(-10, 10), (-9.4, 10.6)], NONE, 1), Shape("rect", [(-9.2, 10), (0, 18)], NONE, 2)])
+    win.canvas.panel.layers.append(v)
+    win.doc.commit("Start")
+    win.use_tool("select")
+    click = lambda x, y, m=Qt.NoModifier: QTest.mouseClick(win.canvas, Qt.LeftButton, m, at(win, x, y))
+    click(-9.7, 10.3)
+    assert win.state.selection == [(v.id, 0)]
+    click(-9.7, 10.3, Qt.ShiftModifier)
+    assert win.state.selection == []
+    click(-9.7, 10.3)
+    click(-9, 10.3, Qt.ShiftModifier)
+    assert win.state.selection == [(v.id, 0), (v.id, 1)] and win.doc.undo.count() == 1
+
+
+def test_duplicates_keep_their_stacking_order(win):
+    from knitwear.design.model import Shape
+    v = VectorLayer(shapes=[Shape("rect", [(-10, 10), (0, 20)], NONE, 1), Shape("rect", [(-6, 14), (4, 24)], NONE, 2)])
+    win.canvas.panel.layers.append(v)
+    win.doc.commit("Start")
+    win.state.selection = [(v.id, 1), (v.id, 0)]        # the top one was clicked first
+    win.tools["select"].duplicate()
+    assert [s.fill for s in v.shapes] == [1, 2, 1, 2]
+
+
+def test_undo_never_leaves_the_wrong_shape_selected(win):
+    v, i = three_shapes(win)
+    sel = win.tools["select"]
+    win.state.selection = [(v.id, 0)]
+    sel.restack(True)
+    win._undo(win.doc.undo.undo)
+    assert win.state.selection == []
+    v = win.canvas.panel.layers[0]
+    win.state.selection = [(v.id, 0)]
+    sel.duplicate()
+    win._undo(win.doc.undo.undo)
+    assert win.state.selection == []
+    drag(win, (10, 30), (14, 34), mod=Qt.ShiftModifier)
+    assert win.state.selection == []
+
+
+def test_portrait_image_stays_off_the_welt(win, monkeypatch):
+    notes = []
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: notes.append(d.size_note.text()) or QDialog.Accepted)
+    win.place_image(*picture(30, 40))
+    s, l = win.canvas.shape, win.canvas.panel.layers[0]
+    welt = win.doc.raster("front")[:s.welt_rows]
+    assert l.y == 0 and set(np.unique(welt)) == {0} and "not knitted" in notes[0]
+    l.y = -4
+    win.doc.commit("Lower")
+    win.edit_image(l)
+    assert "over the welt" in notes[1]
+
+
+def test_edit_window_of_a_hidden_off_centre_image(win, monkeypatch):
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: QDialog.Accepted)
+    win.place_image(*picture(60, 40))
+    l, s = win.canvas.panel.layers[0], win.canvas.shape
+    l.x, l.w, l.h, l.visible = 5, 12, 8, False
+    win.doc.commit("Hidden")
+
+    def use(d):
+        img = d.preview.pixmap().toImage()
+        assert any(img.pixelColor(x, y).name() == "#24375c" for x in range(0, img.width(), 5) for y in range(0, img.height(), 5))
+        next(b for b in d.findChildren(docks.QPushButton) if b.text() == "As wide as the front").click()
+        return QDialog.Accepted
+    monkeypatch.setattr(mainwindow.ImageDialog, "exec", use)
+    win.edit_image(l)
+    assert not l.visible and l.x == pytest.approx(-s.x0 * s.gauge.stitch_w) and l.w == pytest.approx(s.width_cm)
+
+
+def test_stitch_count_in_the_image_window_is_the_real_one(win, monkeypatch):
+    from knitwear.design.raster import layer_cells
+    for width in (15.0, 35.0, 20.0):
+        notes = []
+        monkeypatch.setattr(mainwindow.ImageDialog, "exec", lambda d: (
+            d.width.setValue(width), notes.append(d.size_note.text())) and QDialog.Accepted)
+        win.place_image(*picture(60, 40))
+        cols = np.nonzero((layer_cells(win.canvas.panel.layers[-1], win.canvas.shape, win.doc.design) != NONE).any(axis=0))[0]
+        assert notes[0].startswith(f"{len(cols)} stitches")
+
+
+@pytest.mark.parametrize("language,shown", [("nl_NL", "20,5 cm"), ("en_GB", "20.5 cm")])
+def test_point_and_comma_both_work_in_numbers(app, language, shown):
+    from PySide6.QtCore import QLocale
+    from knitwear.ui.widgets import DSpin
+    for typed in ("20.5", "20,5"):
+        b = DSpin(0.1, 999, 54.5, " cm")
+        b.setLocale(QLocale(language))
+        b.selectAll()
+        QTest.keyClicks(b, typed)
+        QTest.keyClick(b, Qt.Key_Tab)
+        b.interpretText()
+        assert b.value() == 20.5 and b.text() == shown
+
+
+def test_popups_are_released_without_errors(win, app):
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from knitwear.ui import ask
+    for job in (lambda: ask.save_first(win), lambda: ask.text(win, "t", "l", "x"), lambda: ask.inform(win, "t", "x")):
+        press_in_popup(lambda d: d.reject())
+        job()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert not win.findChildren(ask.MessageBox) and not win.findChildren(ask.InputDialog)

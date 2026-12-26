@@ -5,15 +5,16 @@ import math
 
 import numpy as np
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFormLayout, QGridLayout,
-                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMenu,
-                               QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLayout, QGridLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QListWidget, QListWidgetItem, QMenu,
+                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..design.fairisle import allowed_widths, background, resize_motif
 from ..design.model import (NONE, FairIsleLayer, ImageLayer, StitchLayer, VectorLayer, Yarn, new_id)
 from ..design.transform import scale_artwork
 from ..garment.engine import KEEP_SIZE, KEEP_STITCHES, NECKLINES
 from ..templates import loader
+from . import ask
 from .dialogs import NecklineDialog, YarnDialog
 from .widgets import ColourCombo, DSpin, MotifEditor, Spin, colour_icon
 
@@ -211,27 +212,26 @@ class ColourPanel(QWidget):
         return self.doc.design.colour(self.state.colour)
 
     def add(self):
-        q = QColorDialog.getColor(parent=self, title="New yarn colour")
-        if q.isValid():
-            c = self.doc.design.add_colour(f"Colour {len(self.doc.design.colours) + 1}", q.name())
+        q = ask.colour(self, "New yarn colour")
+        if q:
+            c = self.doc.design.add_colour(f"Colour {len(self.doc.design.colours) + 1}", q)
             self.state.colour = c.id
             self.doc.commit("Add colour")
 
     def edit(self):
         c = self.current()
         if c:
-            from PySide6.QtGui import QColor
-            q = QColorDialog.getColor(QColor(c.hex), self, "Yarn colour")
-            if q.isValid():
-                c.hex = q.name()
+            q = ask.colour(self, "Yarn colour", c.hex)
+            if q:
+                c.hex = q
                 self.doc.commit("Change colour")
 
     def rename(self):
         c = self.current()
         if c:
-            text, ok = QInputDialog.getText(self, "Rename colour", "Name", text=c.name)
-            if ok and text.strip():
-                c.name = text.strip()
+            text = ask.text(self, "Rename colour", "Name", c.name)
+            if text:
+                c.name = text
                 self.doc.commit("Rename colour")
 
     def remove(self):
@@ -239,8 +239,8 @@ class ColourPanel(QWidget):
         if not c:
             return
         if len(d.colours) < 2 or c.id in d.used_colour_ids():
-            QMessageBox.information(self, "Colour in use", f"{c.name} is used in the design (possibly on another "
-                                    "panel or a hidden layer), so it cannot be deleted.")
+            ask.inform(self, "Colour in use", f"{c.name} is used in the design (possibly on another "
+                                              "panel or a hidden layer), so it cannot be deleted.")
             return
         d.colours.remove(c)
         self.state.colour = d.colours[0].id
@@ -293,8 +293,11 @@ class ColourPanel(QWidget):
         self.band.refresh(d, d.neckband_colour)
 
 
+CLOSED = ("polygon", "rect", "ellipse")
+
+
 class ToolOptions(QWidget):
-    """Thickness, fill and outline; also applied to the selected shape."""
+    """Thickness, fill and outline; also applied to the selected shapes."""
 
     def __init__(self, doc, state, select_tool):
         super().__init__()
@@ -327,50 +330,56 @@ class ToolOptions(QWidget):
         self.up.clicked.connect(lambda: self.select.restack(True))
         self.down.clicked.connect(lambda: self.select.restack(False))
 
-    def _shape(self):
-        """The selected shape. While another tool is active the settings are for the next shape."""
-        l, o = self.select.selected()
-        return o if o is not l and self.select.canvas.tool is self.select else None
+    def _shapes(self, closed=False):
+        """The selected shapes. While another tool is active the settings are for the next shape."""
+        if self.select.canvas.tool is not self.select:
+            return []
+        return [o for l, o in self.select.items() if o is not l and (not closed or o.kind in CLOSED)]
 
     def _thick(self, v):
         self.state.thickness = v
-        s = self._shape()
-        if s:
+        shapes = self._shapes()
+        for s in shapes:
             s.thickness_cm = v
+        if shapes:
             self.doc.commit("Line thickness", key="thickness")
 
     def _fill(self, on):
         self.state.fill = on
-        s = self._shape()
-        if s and s.kind in ("polygon", "rect", "ellipse"):
+        shapes = self._shapes(closed=True)
+        for s in shapes:
             s.fill = (self.state.colour if s.fill == NONE else s.fill) if on else NONE
             if s.fill == NONE and s.stroke == NONE:
                 s.stroke = self.state.colour
+        if shapes:
             self.doc.commit("Fill")
 
     def _outline(self, c):
         self.state.outline = c
-        s = self._shape()
-        if s and s.kind in ("polygon", "rect", "ellipse"):
+        shapes = self._shapes(closed=True)
+        for s in shapes:
             s.stroke = c
             if s.fill == NONE and c == NONE:
                 s.fill = self.state.colour
+        if shapes:
             self.doc.commit("Outline")
 
     def _recolour(self):
-        s = self._shape()
-        if s:
+        shapes = self._shapes()
+        for s in shapes:
             if s.kind in ("line", "freehand") or s.fill == NONE:
                 s.stroke = self.state.colour
             else:
                 s.fill = self.state.colour
+        if shapes:
             self.doc.commit("Recolour")
 
     def show_selection(self):
-        s = self._shape()
-        if s:
-            self.thick.show_value(s.thickness_cm)
-            if s.kind in ("polygon", "rect", "ellipse"):
+        shapes, closed = self._shapes(), self._shapes(closed=True)
+        if shapes:
+            self.thick.show_value(shapes[-1].thickness_cm)
+            if closed:
+                s = closed[-1]
                 b = QSignalBlocker(self.fill)
                 self.fill.setChecked(s.fill != NONE)
                 del b
@@ -381,8 +390,9 @@ class ToolOptions(QWidget):
             self.fill.setChecked(self.state.fill)
             del b
             self.outline.refresh(self.doc.design, self.state.outline)
-        for w in (self.recolour, self.up, self.down):
-            w.setEnabled(s is not None)
+        self.recolour.setEnabled(bool(shapes))
+        for w in (self.up, self.down):
+            w.setEnabled(len(shapes) == 1 and len(self.state.selection) == 1)
 
     refresh = show_selection
 
@@ -412,7 +422,7 @@ class LayerPanel(QWidget):
         up.clicked.connect(lambda: self._shift(1))
         down.clicked.connect(lambda: self._shift(-1))
         rm.clicked.connect(self._remove)
-        self.image = QPushButton("Image colours…")
+        self.image = QPushButton("Image size and colours…")
         self.image.clicked.connect(lambda: self.editImage.emit(self.layer()))
         # Fair isle settings
         self.fi = QWidget()
@@ -459,8 +469,7 @@ class LayerPanel(QWidget):
     def _picked(self, it, _=None):
         if it is not None:
             self.state.layer_id = it.data(Qt.UserRole)
-            if self.state.selection and self.state.selection[0] != self.state.layer_id:
-                self.state.selection = None
+            self.state.selection = [s for s in self.state.selection if s[0] == self.state.layer_id]
             self.doc.changed.emit()
 
     def _edited(self, it):
@@ -471,7 +480,7 @@ class LayerPanel(QWidget):
 
     def _add(self, l):
         self.panel().layers.append(l)
-        self.state.layer_id, self.state.selection = l.id, None
+        self.state.layer_id, self.state.selection = l.id, []
         self.doc.commit("Add layer")
 
     def add_fairisle(self):
@@ -496,7 +505,7 @@ class LayerPanel(QWidget):
         l = self.layer()
         if l:
             self.panel().layers.remove(l)
-            self.state.layer_id = self.state.selection = None
+            self.state.layer_id, self.state.selection = None, []
             self.doc.commit("Delete layer")
 
     def _set(self, attr, v):
@@ -630,7 +639,7 @@ class YarnPanel(QWidget):
         if y is None:
             return
         if len(d.yarns) < 2 or any(c.yarn_id == y.id for c in d.colours):
-            QMessageBox.information(self, "Yarn in use", f"{y.name} still has colours. Give those colours another yarn first.")
+            ask.inform(self, "Yarn in use", f"{y.name} still has colours. Give those colours another yarn first.")
             return
         def edit():
             d.yarns.remove(y)

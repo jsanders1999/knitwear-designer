@@ -6,10 +6,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QDockWidget, QFileDialog, QInputDialog,
-                               QLabel, QListWidget, QMainWindow, QMessageBox, QScrollArea, QTabBar, QToolBar,
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QDialog, QDockWidget, QFileDialog,
+                               QLabel, QListWidget, QMainWindow, QScrollArea, QTabBar, QToolBar,
                                QVBoxLayout, QWidget)
-
 from shiboken6 import isValid
 
 from ..design import fairisle
@@ -18,6 +17,7 @@ from ..design.model import Design, FairIsleLayer, ImageLayer, PanelDesign, new_i
 from ..design.transform import mirror_in_panel, mirror_layers
 from ..storage import export, project
 from ..yarn.estimate import estimate
+from . import ask
 from .canvas import Canvas
 from .dialogs import CopyDialog, ImageDialog
 from .docks import ColourPanel, GarmentPanel, LayerPanel, ToolOptions, YarnPanel
@@ -146,7 +146,7 @@ class MainWindow(QMainWindow):
         self._undo_state()
         m.addSeparator()
         sel = self.tools["select"]
-        self._action(m, "&Duplicate shape", lambda: (self.settle(), sel.duplicate()), "Ctrl+D")
+        self._action(m, "&Duplicate selection", lambda: (self.settle(), sel.duplicate()), "Ctrl+D")
         self._action(m, "De&lete selection", lambda: (self.settle(), sel.delete()), QKeySequence.Delete)
         m.addSeparator()
         self._action(m, "&Copy artwork to other panels…", self.copy_artwork)
@@ -182,7 +182,7 @@ class MainWindow(QMainWindow):
         names = list(self.doc.shapes)
         if self.state.panel not in names:
             self.state.panel = "front" if "front" in names else "left_front"
-            self.state.layer_id = self.state.selection = None
+            self.state.layer_id, self.state.selection = None, []
             self.canvas.fit_later()
         if [self.tabs.tabData(i) for i in range(self.tabs.count())] != names:
             self.tabs.blockSignals(True)
@@ -228,7 +228,7 @@ class MainWindow(QMainWindow):
         n = self.tabs.tabData(i)
         if n and n != self.state.panel:
             self.canvas.tool.finish()
-            self.state.panel, self.state.layer_id, self.state.selection = n, None, None
+            self.state.panel, self.state.layer_id, self.state.selection = n, None, []
             self._top_layer()
             self.canvas.fit_later()
             self.refresh()
@@ -238,7 +238,7 @@ class MainWindow(QMainWindow):
             self.canvas.tool.finish()
         self.canvas.tool = self.tools[name]
         if not isinstance(self.canvas.tool, Select):
-            self.state.selection = None
+            self.state.selection = []
         self.tool_actions[name].setChecked(True)
         self.options.help.setText(f"<b>{self.canvas.tool.label}</b>: {self.canvas.tool.help}")
         self.options.show_selection()
@@ -256,7 +256,14 @@ class MainWindow(QMainWindow):
 
     def _undo(self, step):
         self.settle()       # never pull the design from under a drag
+        s = self.doc.undo
+        k = s.index()
         step()
+        # The selection counts shapes by position, so it must not outlive a change of positions.
+        sel = self.tools["select"]
+        moved = s.text(min(k, s.index())) == "Change order"
+        self.state.selection = [] if moved else [i for i in self.state.selection if sel.item(i)]
+        self.options.show_selection()
 
     def _grid(self, on):
         self.canvas.show_grid = on
@@ -264,7 +271,7 @@ class MainWindow(QMainWindow):
 
     # ---- files -------------------------------------------------------------------------------
     def _error(self, title, exc):
-        QMessageBox.warning(self, title, str(exc) or exc.__class__.__name__)
+        ask.warn(self, title, str(exc) or exc.__class__.__name__)
 
     def _dir(self):
         return self.settings.value("dir", str(Path.home()))
@@ -273,12 +280,11 @@ class MainWindow(QMainWindow):
         self.settle()
         if self.doc.undo.isClean():
             return True
-        b = QMessageBox.question(self, "Unsaved changes", "Save the changes to this design first?",
-                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Save)
-        return self.save() if b == QMessageBox.Save else b == QMessageBox.Discard
+        save = ask.save_first(self)
+        return self.save() if save else save is False
 
     def _opened(self):
-        self.state.layer_id = self.state.selection = None
+        self.state.layer_id, self.state.selection = None, []
         self.state.panel = "front" if "front" in self.doc.shapes else "left_front"
         self._top_layer()
         self.refresh()
@@ -321,7 +327,7 @@ class MainWindow(QMainWindow):
         p, _ = QFileDialog.getSaveFileName(self, title, str(Path(self._dir()) / name.replace("/", "-")), flt)
         if p and not p.lower().endswith(ext):
             p += ext
-            if Path(p).exists() and QMessageBox.question(self, title, f"{Path(p).name} exists. Replace it?") != QMessageBox.Yes:
+            if Path(p).exists() and not ask.confirm(self, title, f"{Path(p).name} exists. Replace it?"):
                 return None
         return p or None
 
@@ -354,14 +360,11 @@ class MainWindow(QMainWindow):
 
     def place_image(self, data, iw, ih, name):
         s = self.canvas.shape
-        body = s.height_cm - s.welt_rows * s.gauge.row_h
-        k = min(0.6 * s.width_cm / iw, 0.6 * body / ih)
-        w, h = iw * k, ih * k
-        cx = ((s.cols / 2) - s.x0) * s.gauge.stitch_w
-        l = ImageLayer(name=name, image_key=new_id(), x=cx - w / 2, y=(body - h) / 2, w=w, h=h)
-        dlg = ImageDialog(data, self.doc.design, round(w / s.gauge.stitch_w), round(h / s.gauge.row_h),
-                          s.gauge.aspect, parent=self)
-        if dlg.exec() != QDialog.Accepted:
+        l = ImageLayer(name=name, image_key=new_id(), w=s.width_cm, h=s.width_cm * ih / iw)
+        dlg = ImageDialog(data, self.doc.design, self.canvas.panel, s, l, self)
+        ok = dlg.exec() == QDialog.Accepted
+        dlg.deleteLater()               # it is still usable until this function returns
+        if not ok:
             return
         d = self.doc.design
         d.colours += dlg.new_colours()
@@ -370,25 +373,26 @@ class MainWindow(QMainWindow):
         self.canvas.panel.layers.append(l)
         self.state.layer_id = l.id
         self.use_tool("select")
-        self.state.selection = (l.id, None)
+        self.state.selection = [(l.id, None)]
         self.doc.commit("Import image")
 
     def edit_image(self, l):
-        d, g = self.doc.design, self.canvas.shape.gauge
+        d = self.doc.design
         if not isinstance(l, ImageLayer) or l.image_key not in d.images:
             return
-        dlg = ImageDialog(d.images[l.image_key], d, round(l.w / g.stitch_w), round(l.h / g.row_h), g.aspect,
-                          l, self)
-        if dlg.exec():
+        dlg = ImageDialog(d.images[l.image_key], d, self.canvas.panel, self.canvas.shape, l, self)
+        ok = dlg.exec() == QDialog.Accepted
+        dlg.deleteLater()
+        if ok:
             d.colours += dlg.new_colours()
             dlg.apply(l)
-            self.doc.commit("Image colours")
+            self.doc.commit("Image size and colours")
 
     def _ask_side(self):
         """Which side the chart shows; None when cancelled."""
         items = ["Right side (as worn)", "Purl side (as you see it on the machine)"]
-        t, ok = QInputDialog.getItem(self, "Chart side", "Draw the charts from the", items, 1 if self.canvas.flip else 0, False)
-        return items.index(t) == 1 if ok else None
+        k = ask.choose(self, "Chart side", "Draw the charts from the", items, 1 if self.canvas.flip else 0)
+        return None if k is None else k == 1
 
     def export_pdf(self):
         self.settle()
@@ -409,7 +413,7 @@ class MainWindow(QMainWindow):
         self.settle()
         l = self.doc.layer(self.state.panel, self.state.layer_id)
         if not isinstance(l, FairIsleLayer):
-            QMessageBox.information(self, "Export punchcard", "Choose a fair isle layer in the Layers panel first.")
+            ask.inform(self, "Export punchcard", "Choose a fair isle layer in the Layers panel first.")
             return
         try:
             card = fairisle.punchcard(l, self.doc.design.machine)
@@ -454,7 +458,7 @@ class MainWindow(QMainWindow):
     def mirror_panel(self):
         self.settle()
         self.canvas.panel.layers = mirror_in_panel(self.canvas.panel.layers, self.canvas.shape)
-        self.state.selection = None
+        self.state.selection = []
         self._top_layer()
         self.doc.commit("Mirror artwork")
 

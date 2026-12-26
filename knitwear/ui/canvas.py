@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import math
 
-import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..design.model import FairIsleLayer
 from .document import Document
+from .widgets import cells_image
 
 BACKDROP = QColor("#d9dadd")
 ACCENT = QColor("#d6336c")
@@ -93,16 +93,8 @@ class Canvas(QWidget):
 
     # ---- painting -------------------------------------------------------------------------
     def _image(self) -> QImage:
-        cols = self.doc.raster(self.state.panel)
-        ids = {c.id: QColor(c.hex) for c in self.doc.design.colours}
-        lut = np.zeros((max(ids, default=0) + 2, 4), np.uint8)
-        for i, q in ids.items():
-            lut[i + 1] = (q.red(), q.green(), q.blue(), 255)
-        a = lut[np.clip(cols + 1, 0, len(lut) - 1)][::-1]
-        if self.flip:
-            a = a[:, ::-1]
-        a = np.ascontiguousarray(a)
-        return QImage(a.data, a.shape[1], a.shape[0], 4 * a.shape[1], QImage.Format_RGBA8888).copy()
+        cells = self.doc.raster(self.state.panel)
+        return cells_image(cells[:, ::-1] if self.flip else cells, self.doc.design.colours)
 
     def paintEvent(self, _):
         if self._needs_fit:
@@ -263,6 +255,9 @@ class Canvas(QWidget):
 
     def leaveEvent(self, e):
         self.hovered.emit("")
+        if self.tool:
+            self.tool.hover = None
+            self.update()
 
     def update_cursor(self):
         self.setCursor(self.tool.cursor if self.tool else Qt.ArrowCursor)

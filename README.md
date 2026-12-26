@@ -23,13 +23,16 @@ python3 -m venv .venv
    sets the gauge and the stitches per gram. A rib and a fair isle swatch are optional.
 3. **Gauge from / Keep**: with *Booklet stitch counts* the swatch changes the finished size; with
    *Booklet size in cm* stitches, rows and shapings are recalculated from the swatch.
-4. **Draw**. Shapes stay editable (Select tool). Shift draws circles, squares and 45 degree lines.
+4. **Draw**. Shapes stay editable (Select tool): click one, or drag a box around several to move,
+   recolour, copy or delete them together. Shift-click adds or removes one, and Shift-drag starts a
+   box on top of a large image. While drawing, Shift gives circles, squares and 45 degree lines.
    Wheel zooms, space or the middle button moves the chart, Ctrl+0 fits it.
 5. **Fair isle**: Layers > Add > Fair isle. Edit one repeat, in the panel or with the Stitches tool on
    the chart, and every copy follows. Widths are limited to divisors of the 24-stitch punchcard. The
    Checks tab warns about long floats, more than two colours in a row, artwork that the card does not
    knit and seams that do not match. To change one stitch only, add a Stitches layer first.
-6. **Images**: File > Import image, choose the yarn colours, then move and resize it on the panel. For
+6. **Images**: File > Import image, then choose the size and the yarn colours. The image starts as wide
+   as the panel, and the preview shows it on the panel. You can still move and resize it afterwards. For
    logos and drawings there are options to keep thin lines and to leave out the background.
 7. **Save** as a `.knit` file; export charts with shaping instructions (PDF), a panel (PNG) or a
    punchcard. Charts can show the purl side, which is what you see on the machine.
